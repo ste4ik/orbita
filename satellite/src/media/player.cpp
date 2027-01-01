@@ -811,6 +811,16 @@ void Mixer::set_muted(bool m) {
   apply();
 }
 
+int Mixer::aux_jack() const {
+  if (!ctl_) return -1;
+  snd_ctl_elem_value_t *val;
+  snd_ctl_elem_value_alloca(&val);
+  snd_ctl_elem_value_set_interface(val, SND_CTL_ELEM_IFACE_CARD);
+  snd_ctl_elem_value_set_name(val, "Headphones Jack");
+  if (snd_ctl_elem_read(static_cast<snd_ctl_t *>(ctl_), val) < 0) return -1;
+  return snd_ctl_elem_value_get_boolean(val, 0) ? 1 : 0;
+}
+
 bool Mixer::bt_gain(int raw) {
   if (!ctl_) return false;
   snd_ctl_elem_value_t *val;

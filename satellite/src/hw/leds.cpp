@@ -14,6 +14,7 @@
 // their animations at the first LED and grow symmetrically to its neighbours (mute.led,
 // alice_thinking.led), so LED 0 is the "home" position; all animations here are relative to it
 // and go towards increasing indices.
+#include "aux_jack.h"
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <sys/ioctl.h>
@@ -116,6 +117,8 @@ struct Leds::Impl {
   float bar_from=0;
   int64_t swipe_t0 = 0, swipe_until = 0;
   int swipe_dir = 0;  // +1 next, -1 previous
+  bool aux_plugged = false;
+  int64_t aux_until = 0;
   int64_t bt_off_until = 0;
   int64_t hold_t0 = 0, hold_until = 0;
   int64_t command_t0 = 0, command_until = 0;
@@ -312,6 +315,16 @@ struct Leds::Impl {
         break;
       }
     }
+    if (now < aux_until && (state == UiState::IDLE || state == UiState::MUTED)) {
+      const float p = 1.f - float(aux_until - now) / 660.f;
+      for (int i = 0; i < n; ++i) {
+        float distance = 2.f * std::min(i, n - i) / n;
+        float k = AuxJack::brightness(aux_plugged, p, distance);
+        auto base = ring[i] * (1.f - k);
+        ring[i] = {base.r, base.g + k, base.b + k * (213.f / 255.f)};
+      }
+      animated = true;
+    }
     if (now < volume_until) {
       // Volume bar from LED 0. The leading LED brightens continuously instead of switching on
       // (a faint sixth LED looked like the level jumping between whole LEDs), and the bar fades
@@ -432,6 +445,7 @@ bool Leds::open() {
 void Leds::set_ui_state(UiState s) {
   auto &d = *impl_;
   if (s == d.state) return;
+  d.aux_until = 0;
   d.set_state(s, Loop::now_ms());
   d.frame();
 }
@@ -465,6 +479,14 @@ void Leds::show_swipe(bool next) {
   d.swipe_dir = next ? 1 : -1;
   d.swipe_t0 = Loop::now_ms();
   d.swipe_until = d.swipe_t0 + kSwipeShowMs;
+  d.frame();
+}
+
+void Leds::show_aux(bool plugged) {
+  auto &d = *impl_;
+  if (d.state != UiState::IDLE && d.state != UiState::MUTED) return;
+  d.aux_plugged = plugged;
+  d.aux_until = Loop::now_ms() + 660;
   d.frame();
 }
 

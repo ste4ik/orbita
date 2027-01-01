@@ -3,6 +3,7 @@
 #pragma once
 #include "hw/double_click.h"
 #include "hw/bt_audio.h"
+#include "hw/aux_jack.h"
 
 #include <map>
 #include <memory>
@@ -144,6 +145,7 @@ class Controller : public ApiHooks {
   bool music_was_on_ = false;
   uint64_t commands_off_timer_ = 0;  // closes the window on an otherwise idle station
   int64_t commands_off_at_ms_ = 0;
+  AuxJack aux_jack_;
   BtAudio bt_audio_;
   int bt_gain_ = -1;
   bool bt_searching_ = false, bt_cancel_ = false, bt_playing_ = false;

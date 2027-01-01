@@ -188,6 +188,7 @@ bool Controller::start() {
   cfg.key_path = (slash == std::string::npos ? std::string(".") : state_path_.substr(0, slash)) + "/api_key";
   cfg.has_clock = model_.has_clock || clock_ok;
   cfg.has_lux = model_.has_lux;
+  cfg.has_aux = model_.codename == "station-mini2";
   if (!model_.zigbee_tty.empty())
     for (const auto &r : ZigbeeService::kRoles) cfg.zigbee_modes.push_back(r.label);
   api_ = std::make_unique<ApiServer>(loop_, id, cfg, *this);
@@ -201,6 +202,18 @@ bool Controller::start() {
                        st_.light.brightness, st_.light.effect);
 
   if (!mixer_.open()) LOGW("mixer unavailable");
+  if (cfg.has_aux) {
+    loop_.add_timer(1, [this] {
+      auto &jack = aux_jack_;
+      const bool initial = jack.state < 0;
+      if (!jack.update(mixer_.aux_jack())) return;
+      const bool plugged = jack.state == 1;
+      LOGI("aux: %s%s", plugged ? "connected" : "disconnected", initial ? " (initial)" : "");
+      api_->publish_binary_sensor(BinarySensorId::AUX, plugged);
+      if (!initial && phase_ == Phase::IDLE && !timer_ringing_ && !announcing_)
+        leds_.show_aux(plugged);
+    }, 80);
+  }
   if (st_.has_volume) {
     // volume2= is authoritative
   } else if (st_.volume_legacy >= 0) {  // written by an earlier build: keep the speaker as loud

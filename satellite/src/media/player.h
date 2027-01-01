@@ -63,6 +63,7 @@ class Mixer {
   bool muted() const;
   void set_muted(bool);
   bool bt_gain(int raw);
+  int aux_jack() const;  // -1 on read failure
   // Volume on the curve of builds before the stock map (state.conf volume=) <-> the volume giving
   // the same raw level now (legacy levels below the lowest stock step rise to it).
   float from_legacy(float v) const;

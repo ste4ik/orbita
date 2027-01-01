@@ -98,7 +98,7 @@ struct LightState {
 // Auxiliary entities. Keys are stable and owned by the server.
 enum class SwitchId : uint32_t { MIC_MUTE = 1, CLOCK = 2, AUTO_UPDATE = 3, NEAREST_ANSWERS = 4 };
 enum class SensorId : uint32_t { ILLUMINANCE = 1 };
-enum class BinarySensorId : uint32_t { HW_MIC_MUTE = 1 };
+enum class BinarySensorId : uint32_t { HW_MIC_MUTE = 1, AUX = 2 };
 enum class NumberId : uint32_t { CLOCK_BRIGHTNESS = 1, CLOCK_SCROLL = 2 };  // 0..100 %; 100..2000 ms
 enum class TextId : uint32_t { CLOCK_TEXT = 1 };
 enum class SelectId : uint32_t { CLOCK_FACE = 1, ZIGBEE_MODE = 2 };
@@ -167,6 +167,7 @@ struct ApiConfig {
   std::vector<std::string> clock_faces;           // Select «Clock face» options, "None" first
   // The model has a clock panel (Clock::open() succeeded). False: no clock switch/number/text/
   // select entities and no clock_show_* actions are sent (they would be permanently dead in HA).
+  bool has_aux = false;
   bool has_clock = true;
   // The model has a light sensor (Model::has_lux). False: no illuminance entity and no lux states
   // are sent (the Mini 2 has no sensor, so HA showed a permanently unknown value).
