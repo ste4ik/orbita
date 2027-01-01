@@ -55,14 +55,40 @@ recent=/data/pulsar/bt_recent
 targets=$({ if [ -f "$recent" ]; then cat "$recent"; fi; echo "$paired"; } |
   awk -v valid="$paired" 'BEGIN {n=split(valid,a); for(i=1;i<=n;i++) ok[a[i]]=1}
     ok[$1] && !seen[$1]++ {print $1; if(++count==3) exit}')
+# A Connect reply (including br-connection-unknown) can precede a working
+# audio link by several seconds. Only BlueALSA PCM proves A2DP is ready.
+audio_ready() {
+  dbus-send --system --print-reply --reply-timeout=500 --dest=org.bluealsa /org/bluealsa org.freedesktop.DBus.ObjectManager.GetManagedObjects |
+    grep -q '/a2dpsnk/source'
+}
+attempt=0
 for id in $targets; do
+  attempt=$((attempt+1))
   dev=/org/bluez/hci0/$id
-  if dbus-send --system --print-reply --reply-timeout=3000 --dest=org.bluez "$dev" org.bluez.Device1.ConnectProfile string:0000110a-0000-1000-8000-00805f9b34fb >/dev/null 2>&1; then
-    exit 11
-  fi
-  # A D-Bus timeout alone does not cancel an in-flight BlueZ connection.
-  dbus-send --system --print-reply --reply-timeout=700 --dest=org.bluez "$dev" org.bluez.Device1.Disconnect >/dev/null 2>&1 || :
+  echo "bluetooth: Connect attempt=$attempt" >&2
+  (
+    if reply=$(dbus-send --system --print-reply --reply-timeout=8000 --dest=org.bluez "$dev" org.bluez.Device1.Connect 2>&1); then
+      echo "bluetooth: Connect attempt=$attempt accepted" >&2
+    else
+      reason=$(echo "$reply" | awk '/^Error / {print $2, ($3 ~ /^br-connection-[a-z-]+$/ ? $3 : ""); exit}')
+      echo "bluetooth: Connect attempt=$attempt failed $reason" >&2
+    fi
+  ) &
+  request=$!
+  # Check all sources: an earlier phone can finish connecting late.
+  ticks=0
+  while [ "$ticks" -lt 40 ]; do
+    if audio_ready; then
+      echo "bluetooth: A2DP ready attempt=$attempt ticks=$ticks" >&2
+      exit 11
+    fi
+    sleep 0.25
+    ticks=$((ticks+1))
+  done
+  wait "$request" || :
+  echo "bluetooth: no A2DP attempt=$attempt" >&2
 done
+if audio_ready; then exit 11; fi
 setprop DiscoverableTimeout uint32:120
 setprop PairableTimeout uint32:120
 setprop Pairable boolean:true

@@ -1492,7 +1492,7 @@ void Controller::poll_bluetooth() {
   int status = 0;
   int result = waitpid(bt_pid_, &status, WNOHANG);
   if (!result || (result < 0 && errno == EINTR)) {
-    if (Loop::now_ms() - bt_started_ > 20000) kill(-bt_pid_, SIGKILL);
+    if (Loop::now_ms() - bt_started_ > 45000) kill(-bt_pid_, SIGKILL);
     loop_.add_timer(100, [this] { poll_bluetooth(); });
     return;
   }
