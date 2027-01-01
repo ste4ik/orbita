@@ -52,7 +52,7 @@ constexpr uint16_t kZigbeePort = 6638;
 // waits for the network after boot; an automatic install waits until the speaker is idle (it
 // restarts the daemon).
 #ifndef PULSAR_UPDATE_REPO
-#define PULSAR_UPDATE_REPO "Morvex885/pulsar"
+#define PULSAR_UPDATE_REPO ""
 #endif
 constexpr const char *kUpdateRepo = PULSAR_UPDATE_REPO;
 constexpr int64_t kUpdateFirstCheckMs = 60'000;
@@ -1113,7 +1113,7 @@ void Controller::on_switch(SwitchId id, bool state) {
 void Controller::publish_update() {
   UpdateState u;
   u.current_version = PULSAR_VERSION;
-  u.title = "pulsar";
+  u.title = "Orbita";
   // latest == current hides the offer: nothing newer, or not checked yet.
   bool offer = !release_.version.empty() && release_newer(release_.version, PULSAR_VERSION);
   u.latest_version = offer ? release_.version : u.current_version;
@@ -1124,6 +1124,7 @@ void Controller::publish_update() {
 }
 
 void Controller::check_update() {
+  if (!*kUpdateRepo) return;  // Local Orbita builds have no release feed.
   updater_.check([this](const std::string &err, const Release &r) {
     if (!err.empty()) {
       LOGI("update check: %s", err.c_str());

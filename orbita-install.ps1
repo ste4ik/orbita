@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Установка pulsar на Яндекс Станцию — PowerShell-версия pulsar-install.sh.
+  Установка Orbita на Яндекс Станцию — PowerShell-версия orbita-install.sh.
 .DESCRIPTION
   Повторяет installer/ из репозитория: модель по /proc/device-tree/compatible и архитектура,
   sha256-сверка бинарника, pulsar.prev, атомарная замена boot.sh/supervise.sh/ctl.sh, автозагрузка
@@ -20,7 +20,7 @@
 .PARAMETER Yes
   Не задавать вопросов.
 .EXAMPLE
-  .\pulsar-install.ps1 192.168.1.50:5555
+  .\orbita-install.ps1 192.168.1.50:5555
 #>
 param(
   [Parameter(Position = 0)][string]$Serial,
@@ -338,7 +338,7 @@ try {
   Say ""
   (Invoke-Dev "cd $Data && ./ctl.sh status; ./ctl.sh log 5") -split "`n" | ForEach-Object { Say $_ }
   Say ""
-  Say "готово. Снять: .\pulsar-remove.ps1 $Serial"
+  Say "готово. Снять: .\orbita-remove.ps1 $Serial"
 }
 finally {
   # rootfs не должен остаться в rw, даже если скрипт упал посреди записи.

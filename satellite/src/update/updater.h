@@ -1,5 +1,5 @@
 // pulsar updates from GitHub releases (Home Assistant "Firmware" update entity): finds the latest
-// stable release, downloads pulsar-<arch>.bin, checks it against the release's SHA256SUMS and that
+// stable release, downloads orbita-<arch>.bin, checks it against the release's SHA256SUMS and that
 // it runs here (--version), then replaces the installed binary (kept as .prev). The caller exits
 // the daemon afterwards; supervise.sh starts the new binary and rolls back to .prev if it
 // crash-loops. Network work runs on a worker thread; results come back on the loop thread.
@@ -30,7 +30,7 @@ bool release_newer(const std::string &latest, const std::string &current, bool *
 struct Release {
   std::string version;   // tag_name
   std::string url;       // release page
-  std::string bin_url;   // pulsar-<arch>.bin
+  std::string bin_url;   // orbita-<arch>.bin
   std::string sums_url;  // SHA256SUMS
 };
 

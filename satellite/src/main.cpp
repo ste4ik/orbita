@@ -1,4 +1,4 @@
-// pulsar: Home Assistant voice satellite for Yandex Stations (Midi, Lite 2).
+// Orbita: Home Assistant voice satellite for Yandex Stations (Midi, Lite 2).
 // usage: pulsar [--version | state_file]
 #include <execinfo.h>
 #include <signal.h>
@@ -131,7 +131,7 @@ void install_crash_handler() {
 
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "--version")) {
-    printf("pulsar %s\n", PULSAR_VERSION);
+    printf("Orbita %s\n", PULSAR_VERSION);
     return 0;
   }
   const char *state = argc > 1 ? argv[1] : "/data/pulsar/state.conf";
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     arm_teardown_watchdog(1);
     return 1;
   }
-  LOGI("pulsar %s running on %s (%s)", PULSAR_VERSION, model->model_name.c_str(),
+  LOGI("Orbita %s running on %s (%s)", PULSAR_VERSION, model->model_name.c_str(),
        model->codename.c_str());
   loop.run();
   arm_teardown_watchdog(0);

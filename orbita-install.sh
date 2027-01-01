@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Установка pulsar на Яндекс Станцию — повторяет installer/ из репозитория и делает автозапуск:
+# Установка Orbita на Яндекс Станцию — повторяет installer/ из репозитория и делает автозапуск:
 #   1) определяет модель по /proc/device-tree/compatible и архитектуру (armhf для
 #      station-mini2/plum, aarch64 для cucumber);
 #   2) заливает бинарник как pulsar.new, сверяет sha256, сохраняет старый в pulsar.prev;
@@ -16,7 +16,7 @@
 #   6) проверяет здоровье на ~10 и ~30 секунде и предлагает откат на pulsar.prev.
 #
 # Использование:
-#   ./pulsar-install.sh <серийник> [--bin <файл>] [--repo <путь>] [--no-start] [--no-boot] [--yes]
+#   ./orbita-install.sh <серийник> [--bin <файл>] [--repo <путь>] [--no-start] [--no-boot] [--yes]
 #
 #   <серийник>   как в `adb devices` (для adb по сети — <IP>:5555)
 #   --bin        свой бинарник pulsar (по умолчанию <repo>/satellite/build/<arch>/pulsar)
@@ -26,7 +26,7 @@
 #   --yes        не задавать вопросов (откат при провале health check — молча)
 #
 # В /system не пишется ничего. Без rootkeeper.sh меняется только /etc/init.d/S99quasar
-# (в конец дописываются комментарий и строка запуска); оригинал возвращает pulsar-remove.sh.
+# (в конец дописываются комментарий и строка запуска); оригинал возвращает orbita-remove.sh.
 set -u
 
 HOOK='[ -x /data/pulsar/boot.sh ] && /data/pulsar/boot.sh </dev/null >/dev/null 2>&1 &'
@@ -329,4 +329,4 @@ fi
 say ""
 dev "cd $DATA && ./ctl.sh status; ./ctl.sh log 5"
 say ""
-say "готово. Снять: ./pulsar-remove.sh $SERIAL"
+say "готово. Снять: ./orbita-remove.sh $SERIAL"

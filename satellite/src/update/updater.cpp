@@ -157,7 +157,7 @@ const char *Updater::arch() {
 }
 
 Updater::Updater(Loop &loop, std::string repo, std::string current_version)
-    : loop_(loop), repo_(std::move(repo)), user_agent_("User-Agent: pulsar/" + current_version) {}
+    : loop_(loop), repo_(std::move(repo)), user_agent_("User-Agent: Orbita/" + current_version) {}
 
 Updater::~Updater() {
   cancel_ = true;
@@ -199,7 +199,7 @@ void Updater::check(std::function<void(const std::string &err, const Release &r)
       err = "unexpected release tag in " + resp.location;
     } else {
       r.url = base + "tag/" + r.version;
-      r.bin_url = base + "download/" + r.version + "/pulsar-" + arch() + ".bin";
+      r.bin_url = base + "download/" + r.version + "/orbita-" + arch() + ".bin";
       r.sums_url = base + "download/" + r.version + "/SHA256SUMS";
     }
     post([this, done, err, r] {
@@ -215,7 +215,7 @@ void Updater::install(const Release &r, const std::string &binary, std::function
   start([this, r, binary, progress = std::move(progress), done = std::move(done), extras = extras_] {
     std::string err;
     bool fatal = false;
-    const std::string asset = std::string("pulsar-") + arch() + ".bin";
+    const std::string asset = std::string("orbita-") + arch() + ".bin";
     const std::string dir = binary.substr(0, binary.rfind('/'));
     const std::string staged = dir + "/pulsar.new";
     [&] {
@@ -252,7 +252,7 @@ void Updater::install(const Release &r, const std::string &binary, std::function
         return;
       }
       std::string says = run_version(staged);
-      if (says != "pulsar " + r.version) {
+      if (says != "Orbita " + r.version) {
         unlink(staged.c_str());
         err = asset + " does not run here as " + r.version + (says.empty() ? "" : " (reports '" + says + "')");
         fatal = true;

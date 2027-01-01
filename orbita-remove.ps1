@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Снятие pulsar с Яндекс Станции — PowerShell-версия pulsar-remove.sh.
+  Снятие pulsar с Яндекс Станции — PowerShell-версия orbita-remove.sh.
 .DESCRIPTION
   1) ctl.sh disable: снимает флаг enabled, гасит супервизор и демон, поднимает штатный Яндекс
      (q start) — Яндекс запускается сейчас и после каждой перезагрузки;
@@ -21,7 +21,7 @@
 .PARAMETER Yes
   Не задавать вопросов (файлы остаются).
 .EXAMPLE
-  .\pulsar-remove.ps1 192.168.1.50:5555
+  .\orbita-remove.ps1 192.168.1.50:5555
 #>
 param(
   [Parameter(Position = 0)][string]$Serial,
@@ -223,9 +223,9 @@ try {
   Say ""
   Say "Яндекс управляет колонкой снова, в том числе после перезагрузки."
   if ($Delete) {
-    Say "Файлы удалены; вернуть: .\pulsar-install.ps1 $Serial (api_key будет новый — в Home Assistant устройство придётся добавить заново)"
+    Say "Файлы удалены; вернуть: .\orbita-install.ps1 $Serial (api_key будет новый — в Home Assistant устройство придётся добавить заново)"
   } else {
-    Say "Файлы остались в $Data; вернуть: .\pulsar-install.ps1 $Serial"
+    Say "Файлы остались в $Data; вернуть: .\orbita-install.ps1 $Serial"
   }
 }
 finally {

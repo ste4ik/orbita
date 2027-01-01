@@ -66,7 +66,7 @@ func defaultIPv4() (net.IP, error) {
 func localIPv4() net.IP {
 	ip, err := defaultIPv4()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "no default-route IPv4 interface found: pass the station's address (pulsar-install <ip>)")
+		fmt.Fprintln(os.Stderr, "no default-route IPv4 interface found: pass the station's address (orbita-install <ip>)")
 		return nil
 	}
 	return ip

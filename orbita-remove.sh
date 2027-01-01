@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Снятие pulsar с Яндекс Станции — обратная операция к pulsar-install.sh:
+# Снятие pulsar с Яндекс Станции — обратная операция к orbita-install.sh:
 #   1) ctl.sh disable: снимает флаг enabled, гасит супервизор и демон, поднимает штатный Яндекс
 #      (q start) — Яндекс запускается сейчас и после каждой перезагрузки;
 #   2) возвращает /etc/init.d/S99quasar из /data/pulsar/S99quasar.orig, если install его патчил
@@ -10,7 +10,7 @@
 #      ключ Sendspin) и логи в /tmp. --purge удаляет без вопроса, --keep не спрашивает.
 #
 # Использование:
-#   ./pulsar-remove.sh <серийник> [--purge | --keep] [--yes]
+#   ./orbita-remove.sh <серийник> [--purge | --keep] [--yes]
 #
 #   --purge  удалить /data/pulsar и /tmp/pulsar.log* без вопроса
 #   --keep   оставить файлы и не спрашивать
@@ -198,7 +198,7 @@ fi
 say ""
 say "Яндекс управляет колонкой снова, в том числе после перезагрузки."
 if [ "$DELETE" = 1 ]; then
-  say "Файлы удалены; вернуть: ./pulsar-install.sh $SERIAL (api_key будет новый — в Home Assistant устройство придётся добавить заново)"
+  say "Файлы удалены; вернуть: ./orbita-install.sh $SERIAL (api_key будет новый — в Home Assistant устройство придётся добавить заново)"
 else
-  say "Файлы остались в $DATA; вернуть: ./pulsar-install.sh $SERIAL"
+  say "Файлы остались в $DATA; вернуть: ./orbita-install.sh $SERIAL"
 fi

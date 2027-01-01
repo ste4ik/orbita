@@ -13,7 +13,7 @@ OUT=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 INST=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-P=$STAGE/pulsar
+P=$STAGE/orbita
 put() { # repo-relative path, mode
   [ -s "$ROOT/$1" ] || { echo "missing $1 (make -C satellite; radio/build.sh; ssh/build.sh)" >&2; exit 1; }
   mkdir -p "$P/$(dirname "$1")"
@@ -35,7 +35,7 @@ put LICENSE 644
 cp "$INST" "$P/" && chmod 755 "$P/$(basename "$INST")"
 rm -f "$OUT"
 case $OUT in
-  *.zip) (cd "$STAGE" && zip -qrX "$OUT" pulsar) ;;
-  *) tar -czf "$OUT" -C "$STAGE" --owner=0 --group=0 --numeric-owner pulsar ;;
+  *.zip) (cd "$STAGE" && zip -qrX "$OUT" orbita) ;;
+  *) tar -czf "$OUT" -C "$STAGE" --owner=0 --group=0 --numeric-owner orbita ;;
 esac
 echo "$OUT"

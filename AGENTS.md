@@ -1,3 +1,7 @@
+# Orbita Mini 2
+
+Orbita is a fork of Pulsar. Preserve legacy process and storage paths for rollback. Local builds disable the release feed unless UPDATE_REPO is set. Release assets use orbita- and host scripts use orbita-install and orbita-remove.
+
 # AGENTS.md
 
 Guide for coding agents working on pulsar. User-facing docs: `README.md` (Russian).
@@ -31,7 +35,7 @@ UDP broadcast (port 6054) so that only the one that heard it loudest answers.
 | `satellite/src/controller.*` | all satellite logic: voice pipeline state machine, entities, local commands, persistence |
 | `satellite/src/arbiter.*` | `WakeArbiter`: wake word claims between stations (UDP broadcast :6054, 250 ms window), best claim answers |
 | `satellite/deploy/` | `dist.sh` (release archives, host side); `boot.sh`, `supervise.sh`, `ctl.sh` (device side) |
-| `installer/` | `pulsar-install` (Go): station discovery (mDNS legacy-unicast query / `--scan` port scan), adb (downloads platform-tools 37.0.1 if missing), install, health check |
+| `installer/` | `orbita-install` (Go): station discovery (mDNS legacy-unicast query / `--scan` port scan), adb (downloads platform-tools 37.0.1 if missing), install, health check |
 | `satellite/tools/` | probes: `hw_probe`, `player_probe`, `ww_offline` (offline spotter test on a WAV), `api_selftest`, `update_probe` (HTTPS client, release check, install into a scratch dir), `zigbee_probe` (Zigbee coordinator, either firmware, + deCONZ server on another port, without the daemon; `flash <image>` writes a radio image) |
 | `satellite/third_party/` | `fetch.sh` (pinned deps), `sysroot.sh` (alsa-lib link sysroot), CMake glue, zig toolchain wrappers |
 | `ssh/` | `build.sh` (static dropbear + sftp-server), `start.sh` (device side) |
@@ -64,7 +68,7 @@ crash report `main.cpp` writes to the log (non-PIE: addresses are absolute; armh
 glibc's `backtrace()` there runs libgcc_s's unwinder into the binary's static zig personality
 routine and segfaults). The version is
 `git describe --tags --always --dirty` (`--version`, HA DeviceInfo and the "Version" entity).
-`UPDATE_REPO=user/repo` (default `Morvex885/pulsar`) sets the GitHub repository the HA update
+`UPDATE_REPO=user/repo` (default empty) sets the GitHub repository the HA update
 entity checks; a fork's released builds pass themselves. Host-side
 tests exist only for the installer (`go -C installer test ./...`); the daemon is verified on the
 device.
@@ -76,11 +80,11 @@ vets the installer for linux/windows/darwin, runs its tests and cross-builds it 
 darwin/{arm64,amd64} and linux/{amd64,arm64}. Pushing a tag `v*` additionally builds dropbear (job
 `ssh`, `ssh/build.sh`) and publishes a GitHub release with one archive per host OS,
 `pulsar-{windows-amd64.zip,macos-{arm64,amd64}.tar.gz,linux-{amd64,arm64}.tar.gz}` (assembled by
-`satellite/deploy/dist.sh`: `pulsar-install`, both daemon binaries, `radio/out/zigbee-*.ybl`,
-dropbear and the device scripts in the repo layout), plus `pulsar-<arch>.bin`, `pulsar-<arch>.debug`,
+`satellite/deploy/dist.sh`: `orbita-install`, both daemon binaries, `radio/out/zigbee-*.ybl`,
+dropbear and the device scripts in the repo layout), plus `orbita-<arch>.bin`, `orbita-<arch>.debug`,
 `zigbee-coordinator.ybl`, `zigbee-router.ybl` and `SHA256SUMS`.
 Asset names are constant: README links `releases/latest/download/...`, and the daemon's updater
-downloads `releases/download/<tag>/pulsar-<arch>.bin`, `zigbee-coordinator.ybl` and
+downloads `releases/download/<tag>/orbita-<arch>.bin`, `zigbee-coordinator.ybl` and
 `zigbee-router.ybl` (Midi; each skipped when the release has none) and `SHA256SUMS` (keep the
 names). Only
 stable releases are offered (`releases/latest`); the tag must equal the binary's
@@ -374,7 +378,7 @@ ring, touch keys, volume and the GPIO mic mute, and install/remove with the same
 `installer/` (a host-side script: model detection, sha256, atomic scripts, `ctl.sh enable` and back).
 The vendor root of this firmware has no `/data/quasar/rootkeeper.sh` and `onboot.sh` never calls
 one, so the Go installer's boot hook is inert here: with it, pulsar runs until the next reboot,
-then the stock Yandex stack returns. The host install scripts (`porting_mini2/pulsar-install.sh`
+then the stock Yandex stack returns. The host install scripts (`porting_mini2/orbita-install.sh`
 and `.ps1`, outside this repo) instead append the hook to `/etc/init.d/S99quasar`: `onboot.sh`
 still runs first (adb, network, audio), then a backgrounded `boot.sh` waits for
 `quasar_launcher2`, does `q stop` and execs `supervise.sh`, so `rcS` never blocks. Verified on

@@ -1,4 +1,4 @@
-// pulsar-install finds rooted Yandex Stations on the local network and installs or updates pulsar.
+// orbita-install finds rooted Yandex Stations on the local network and installs or updates Orbita.
 package main
 
 import (
@@ -17,9 +17,9 @@ const (
 	rkPath  = "/data/quasar/rootkeeper.sh"
 )
 
-const usage = `pulsar-install: finds rooted Yandex Stations on the local network and installs or updates pulsar.
+const usage = `orbita-install: finds rooted Yandex Stations on the local network and installs or updates Orbita.
 
-  pulsar-install [--list] [--scan] [--ssh] [--no-enable] [--yes] [ip[:port] ...]
+  orbita-install [--list] [--scan] [--ssh] [--no-enable] [--yes] [ip[:port] ...]
 
 Without addresses: finds Yandex Stations via mDNS or, with --scan, by scanning the /24
 of the default-route interface for adb (port 5555); connects, identifies the model and offers
@@ -113,7 +113,7 @@ func findRoot() (string, error) {
 			d = p
 		}
 	}
-	return "", errors.New("payload not found: run pulsar-install from the unpacked release archive or inside the repository")
+	return "", errors.New("payload not found: run orbita-install from the unpacked release archive or inside the repository")
 }
 
 // readLine prints prompt on stderr and returns the trimmed answer ("" on EOF).

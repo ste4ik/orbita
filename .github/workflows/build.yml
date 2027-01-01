@@ -113,7 +113,7 @@ jobs:
           for t in windows/amd64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
             os=${t%/*} arch=${t#*/} ext=
             [ "$os" = windows ] && ext=.exe
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "dist/$os-$arch/pulsar-install$ext" .
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "dist/$os-$arch/orbita-install$ext" .
           done
       - uses: actions/upload-artifact@v7
         with:
@@ -145,14 +145,14 @@ jobs:
             mkdir -p satellite/build/$a ssh/out/$a
             cp artifacts/pulsar-$a/pulsar satellite/build/$a/pulsar
             cp artifacts/ssh/$a/dropbearmulti artifacts/ssh/$a/sftp-server ssh/out/$a/
-            cp artifacts/pulsar-$a/pulsar pulsar-$a.bin
-            cp artifacts/pulsar-$a/pulsar.debug pulsar-$a.debug
+            cp artifacts/pulsar-$a/pulsar orbita-$a.bin
+            cp artifacts/pulsar-$a/pulsar.debug orbita-$a.debug
           done
-          # Constant names: README links releases/latest/download/pulsar-<os>-<arch>.<ext>.
-          satellite/deploy/dist.sh pulsar-windows-amd64.zip artifacts/installer/windows-amd64/pulsar-install.exe
+          # Constant names: README links releases/latest/download/orbita-<os>-<arch>.<ext>.
+          satellite/deploy/dist.sh orbita-windows-amd64.zip artifacts/installer/windows-amd64/orbita-install.exe
           for t in macos-arm64:darwin-arm64 macos-amd64:darwin-amd64 linux-amd64:linux-amd64 linux-arm64:linux-arm64; do
-            satellite/deploy/dist.sh "pulsar-${t%%:*}.tar.gz" "artifacts/installer/${t#*:}/pulsar-install"
+            satellite/deploy/dist.sh "orbita-${t%%:*}.tar.gz" "artifacts/installer/${t#*:}/orbita-install"
           done
-          sha256sum pulsar-*.bin zigbee-*.ybl pulsar-*.zip pulsar-*.tar.gz > SHA256SUMS
+          sha256sum orbita-*.bin zigbee-*.ybl orbita-*.zip orbita-*.tar.gz > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            pulsar-*.bin pulsar-*.debug zigbee-*.ybl pulsar-*.zip pulsar-*.tar.gz SHA256SUMS
+            orbita-*.bin orbita-*.debug zigbee-*.ybl orbita-*.zip orbita-*.tar.gz SHA256SUMS
