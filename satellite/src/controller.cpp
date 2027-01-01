@@ -362,6 +362,20 @@ bool Controller::start() {
       }
       if (bt_connected_ != bt_audio_.connected()) {
         bt_connected_ = bt_audio_.connected();
+        if (bt_off_timer_) loop_.cancel_timer(bt_off_timer_);
+        bt_off_timer_ = 0;
+        if (!bt_connected_) {
+          // Ignore transient PCM loss when the phone renegotiates its codec.
+          bt_off_timer_ = loop_.add_timer(420, [this] {
+            bt_off_timer_ = 0;
+            if (bt_audio_.connected() || bt_searching_ || bt_pairing_ || timer_ringing_ ||
+                phase_ != Phase::IDLE || announcing_ || closing_earcon_) return;
+            LOGI("bluetooth: disconnected");
+            leds_.show_bt_off();
+            auto cue = state_path_.substr(0, state_path_.find_last_of('/')) + "/sounds/bluetooth-off.wav";
+            if (access(cue.c_str(), R_OK) == 0) play_closing_earcon(cue);
+          });
+        }
         if (!bt_connected_ && sendspin_) sendspin_->report_volume(st_.volume, st_.muted);
         LOGI("bt: voice control %s", bt_connected_ ? "on" : "off");
         update_commands();

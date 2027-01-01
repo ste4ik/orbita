@@ -116,6 +116,7 @@ struct Leds::Impl {
   float bar_from=0;
   int64_t swipe_t0 = 0, swipe_until = 0;
   int swipe_dir = 0;  // +1 next, -1 previous
+  int64_t bt_off_until = 0;
   int64_t hold_t0 = 0, hold_until = 0;
   int64_t command_t0 = 0, command_until = 0;
   uint64_t timer = 0;
@@ -294,10 +295,10 @@ struct Leds::Impl {
         break;
       }
       case UiState::BT_SEARCH:
-        for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 360));
+        for (int i = 0; i < n; i++) ring[i] = rgb(35, 227, 255) * (0.22f + 0.74f * wave(t, 360));
         break;
       case UiState::BT_PAIRING:
-        for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 850));
+        for (int i = 0; i < n; i++) ring[i] = rgb(35, 227, 255) * (0.22f + 0.74f * wave(t, 850));
         break;
       case UiState::MUTED:
         // Steady red, clearly visible but below ERROR's 0.9 blink. With the gamma-2.0 curve 0.25
@@ -351,6 +352,12 @@ struct Leds::Impl {
       const float k = std::sin(3.14159265f * p);
       for (int i = 0; i < n; i++) ring[i] = kCyan * (0.85f * k);
       animated = true;  // need a frame when the pulse expires
+    }
+    if (now < bt_off_until && state != UiState::TIMER_RING) {
+      const float p = 1.f - float(bt_off_until - now) / 700.f;
+      const float fade = std::min(1.f, p * 12.f) * (1.f - p);
+      for (int i = 0; i < n; ++i) ring[i] = rgb(35, 227, 255) * fade;
+      animated = true;
     }
     if (command_until && now < command_until) {
       // Voice command accepted: the whole ring lights up once and goes out. The command spotter
@@ -458,6 +465,12 @@ void Leds::show_swipe(bool next) {
   d.swipe_dir = next ? 1 : -1;
   d.swipe_t0 = Loop::now_ms();
   d.swipe_until = d.swipe_t0 + kSwipeShowMs;
+  d.frame();
+}
+
+void Leds::show_bt_off() {
+  auto &d = *impl_;
+  d.bt_off_until = Loop::now_ms() + 700;
   d.frame();
 }
 

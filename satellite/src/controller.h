@@ -148,6 +148,7 @@ class Controller : public ApiHooks {
   int bt_gain_ = -1;
   bool bt_searching_ = false, bt_cancel_ = false, bt_playing_ = false;
   int64_t last_command_ms_ = 0;
+  uint64_t bt_off_timer_ = 0;
   bool bt_connected_ = false;
   DoubleClick mute_click_;
   bool bt_pairing_ = false;
