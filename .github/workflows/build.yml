@@ -39,7 +39,7 @@ jobs:
         working-directory: satellite
         run: |
           tools=$(for t in tools/*.cpp; do t=${t#tools/}; printf 'build/%s/tools/%s ' "${{ matrix.arch }}" "${t%.cpp}"; done)
-          make ARCH=${{ matrix.arch }} -j"$(nproc)" binary $tools
+          make ARCH=${{ matrix.arch }} UPDATE_REPO="$GITHUB_REPOSITORY" -j"$(nproc)" binary $tools
       - uses: actions/upload-artifact@v7
         with:
           name: pulsar-${{ matrix.arch }}
