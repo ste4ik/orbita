@@ -139,6 +139,7 @@ class Controller : public ApiHooks {
   WakeArbiter arbiter_;
 
   Phase phase_ = Phase::IDLE;
+  bool speech_started_ = false;
   int64_t listen_started_ms_ = 0;  // start of the current LISTENING phase (commands window)
   // Command spotter stays armed for a while after the music stops, so "продолжи" is heard.
   int64_t commands_until_ms_ = 0;

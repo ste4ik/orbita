@@ -103,7 +103,8 @@ struct Leds::Impl {
   int fb_ring = -1, fb_logo = -1;
   fb_var_screeninfo var_ring{}, var_logo{};
   std::vector<int> sysfs_fds;  // fallback: [ring r,g,b x n][logo r,g,b x nlogo]
-  std::vector<uint8_t> last;
+  std::vector<uint8_t> last, fade_from;
+  int64_t fade_until = 0;
 
   // state
   UiState state = UiState::IDLE;
@@ -235,6 +236,12 @@ struct Leds::Impl {
       px[i * 3 + 0] = to8(c.r, d);
       px[i * 3 + 1] = to8(c.g, d);
       px[i * 3 + 2] = to8(c.b, d);
+    }
+    if (fade_until && fade_from.size() == px.size()) {
+      const float k = std::clamp(float(fade_until - Loop::now_ms()) / 420.f, 0.f, 1.f);
+      const float mix = k * k * (3.f - 2.f * k);
+      for (size_t i = 0; i < px.size(); ++i)
+        px[i] = uint8_t(px[i] + (float(fade_from[i]) - px[i]) * mix + 0.5f);
     }
     const bool have_last = !last.empty();
     if (fb_ring >= 0) {
@@ -416,6 +423,8 @@ struct Leds::Impl {
     for (auto &c : ring) avg = {avg.r + c.r / n, avg.g + c.g / n, avg.b + c.b / n};
     std::vector<Col> logo(size_t(nlogo), avg);
     output(ring.data(), logo.data());
+    if (fade_until > now) animated = true;
+    else fade_until = 0;
     if (animated && !timer) {
       timer = loop.add_timer(kFrameMs, [this] { frame(); }, kFrameMs);
     } else if (!animated && timer) {
@@ -445,6 +454,7 @@ bool Leds::open() {
 void Leds::set_ui_state(UiState s) {
   auto &d = *impl_;
   if (s == d.state) return;
+  if (s != UiState::IDLE) d.fade_until = 0;
   d.aux_until = 0;
   d.set_state(s, Loop::now_ms());
   d.frame();
@@ -494,6 +504,13 @@ void Leds::show_bt_off() {
   auto &d = *impl_;
   d.bt_off_until = Loop::now_ms() + 700;
   d.frame();
+}
+
+void Leds::fade_dialog() {
+  auto &d = *impl_;
+  if (d.state != UiState::LISTENING && d.state != UiState::THINKING) return;
+  d.fade_from = d.last;
+  d.fade_until = Loop::now_ms() + 420;
 }
 
 void Leds::show_hold() {
