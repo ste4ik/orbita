@@ -6,6 +6,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      build_ssh:
+        description: Build optional SSH utilities
+        type: boolean
+        default: false
+      midi_radio:
+        description: Build and verify the separate Midi Zigbee firmware
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +58,7 @@ jobs:
           if-no-files-found: error
 
   radio:
+    if: inputs.midi_radio == true
     # Zigbee firmware (router, coordinator) for the Midi's radio (Telink B91), installed next to the daemon.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -76,7 +86,7 @@ jobs:
 
   ssh:
     # dropbear + sftp-server for the release archives (pulsar-install --ssh); tags only.
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.build_ssh == true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -123,7 +133,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, ssh, radio, installer]
+    needs: [build, installer]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -132,27 +142,16 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      - name: 'GitHub release: archives per host OS, both binaries, debug files'
+      - name: Publish Mini 2 binaries and host scripts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Artifact roots: satellite/build/<arch>/, ssh/out/ and radio/out/.
-          mkdir -p radio/out
-          cp artifacts/radio/zigbee-*.ybl radio/out/
-          # Constant names: the daemon's updater downloads releases/download/<tag>/zigbee-*.ybl.
-          cp artifacts/radio/zigbee-*.ybl .
-          for a in aarch64 armhf; do
-            mkdir -p satellite/build/$a ssh/out/$a
-            cp artifacts/pulsar-$a/pulsar satellite/build/$a/pulsar
-            cp artifacts/ssh/$a/dropbearmulti artifacts/ssh/$a/sftp-server ssh/out/$a/
-            cp artifacts/pulsar-$a/pulsar orbita-$a.bin
-            cp artifacts/pulsar-$a/pulsar.debug orbita-$a.debug
-          done
-          # Constant names: README links releases/latest/download/orbita-<os>-<arch>.<ext>.
-          satellite/deploy/dist.sh orbita-windows-amd64.zip artifacts/installer/windows-amd64/orbita-install.exe
-          for t in macos-arm64:darwin-arm64 macos-amd64:darwin-amd64 linux-amd64:linux-amd64 linux-arm64:linux-arm64; do
-            satellite/deploy/dist.sh "orbita-${t%%:*}.tar.gz" "artifacts/installer/${t#*:}/orbita-install"
-          done
-          sha256sum orbita-*.bin zigbee-*.ybl orbita-*.zip orbita-*.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes \
-            orbita-*.bin orbita-*.debug zigbee-*.ybl orbita-*.zip orbita-*.tar.gz SHA256SUMS
+          set -euo pipefail
+          mkdir -p satellite/build/armhf
+          cp artifacts/pulsar-armhf/pulsar orbita-armhf.bin
+          cp artifacts/pulsar-armhf/pulsar.debug orbita-armhf.debug
+          install -m 755 orbita-armhf.bin satellite/build/armhf/pulsar
+          tar czf orbita-mini2.tar.gz --transform='s,^,orbita/,' README.md LICENSE MIGRATION.md orbita-{install,remove}.{sh,ps1} satellite/deploy/{boot,ctl,supervise}.sh satellite/build/armhf/pulsar
+          git archive --prefix=orbita/ -o orbita-source.tar.gz HEAD
+          sha256sum orbita-armhf.bin orbita-armhf.debug orbita-mini2.tar.gz orbita-source.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes orbita-armhf.bin orbita-armhf.debug orbita-mini2.tar.gz orbita-source.tar.gz SHA256SUMS
