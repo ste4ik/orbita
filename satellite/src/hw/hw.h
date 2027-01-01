@@ -27,6 +27,7 @@ enum class UiState {
   SPEAKING,    // TTS playing
   ERROR,       // pipeline error (auto returns to IDLE)
   MUTED,       // microphones muted
+  BT_SEARCH,
   BT_PAIRING,
   TIMER_RING,  // timer finished, ringing
 };
@@ -46,6 +47,7 @@ class Leds {
   void show_swipe(bool next);
   // Transient action-button hold feedback (play/pause): the whole ring fades in and out once.
   void show_hold();
+  void show_bt_off();
   // Transient voice-command feedback: the whole ring flashes once. Commands the station acts on
   // locally ("стоп", "пауза", ...) otherwise leave no visible trace.
   void show_command();

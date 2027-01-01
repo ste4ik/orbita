@@ -112,9 +112,11 @@ struct Leds::Impl {
   float user_bri = 1.f;
   std::string effect;
   float volume = 0;
-  int64_t volume_until = 0;
+  int64_t volume_until = 0, bar_start = 0;
+  float bar_from=0;
   int64_t swipe_t0 = 0, swipe_until = 0;
   int swipe_dir = 0;  // +1 next, -1 previous
+  int64_t bt_off_until = 0;
   int64_t hold_t0 = 0, hold_until = 0;
   int64_t command_t0 = 0, command_until = 0;
   uint64_t timer = 0;
@@ -292,8 +294,11 @@ struct Leds::Impl {
         for (int i = 0; i < n; i++) ring[i] = kRed * k;
         break;
       }
+      case UiState::BT_SEARCH:
+        for (int i = 0; i < n; i++) ring[i] = rgb(35, 227, 255) * (0.22f + 0.74f * wave(t, 360));
+        break;
       case UiState::BT_PAIRING:
-        for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 850));
+        for (int i = 0; i < n; i++) ring[i] = rgb(35, 227, 255) * (0.22f + 0.74f * wave(t, 850));
         break;
       case UiState::MUTED:
         // Steady red, clearly visible but below ERROR's 0.9 blink. With the gamma-2.0 curve 0.25
@@ -311,7 +316,7 @@ struct Leds::Impl {
       // Volume bar from LED 0. The leading LED brightens continuously instead of switching on
       // (a faint sixth LED looked like the level jumping between whole LEDs), and the bar fades
       // out over its last 250 ms.
-      const float pos = volume * n;
+      const float pos = (bar_from + (volume-bar_from)*std::clamp(float(now-bar_start)/100.f,0.f,1.f))*n;
       const float fade = std::min(1.f, float(volume_until - now) / 250.f);
       for (int i = 0; i < n; i++) {
         const float k = std::max(0.f, std::min(1.f, (pos - i) * 1.6f));
@@ -347,6 +352,12 @@ struct Leds::Impl {
       const float k = std::sin(3.14159265f * p);
       for (int i = 0; i < n; i++) ring[i] = kCyan * (0.85f * k);
       animated = true;  // need a frame when the pulse expires
+    }
+    if (now < bt_off_until && state != UiState::TIMER_RING) {
+      const float p = 1.f - float(bt_off_until - now) / 700.f;
+      const float fade = std::min(1.f, p * 12.f) * (1.f - p);
+      for (int i = 0; i < n; ++i) ring[i] = rgb(35, 227, 255) * fade;
+      animated = true;
     }
     if (command_until && now < command_until) {
       // Voice command accepted: the whole ring lights up once and goes out. The command spotter
@@ -441,6 +452,8 @@ void Leds::set_ambient_lux(float lux) {
 
 void Leds::show_volume(float v) {
   auto &d = *impl_;
+  d.bar_start = Loop::now_ms();
+  d.bar_from = d.bar_start < d.volume_until ? d.volume : v;
   d.volume = std::max(0.f, std::min(1.f, v));
   d.volume_until = Loop::now_ms() + kVolumeShowMs;
   d.frame();
@@ -452,6 +465,12 @@ void Leds::show_swipe(bool next) {
   d.swipe_dir = next ? 1 : -1;
   d.swipe_t0 = Loop::now_ms();
   d.swipe_until = d.swipe_t0 + kSwipeShowMs;
+  d.frame();
+}
+
+void Leds::show_bt_off() {
+  auto &d = *impl_;
+  d.bt_off_until = Loop::now_ms() + 700;
   d.frame();
 }
 

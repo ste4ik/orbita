@@ -29,14 +29,6 @@ constexpr int64_t kCommandAfterWakeMs = 2500;
 // reports STOPPED, the local player is PAUSED). "Продолжи"/"играй" must still be heard then, so the
 // spotter stays armed for this long after the music went quiet.
 constexpr int64_t kCommandResumeWindowMs = 60'000;
-// A volume key may be the first zone of a swipe (Input's kSwipeWindowMs). When several volume
-// presses arrive in one burst, the level to restore after a swipe is the one before the first.
-constexpr int64_t kVolumeSequenceMs = 700;
-// The volume arc is Leds' 1.5 s indicator. On a swipe-capable strip the first key of a burst
-// waits before showing it (a swipe may be starting), and Input's swipe hint postpones it to the
-// end of the sequence window where needed.
-constexpr int64_t kVolumeFeedbackDelayMs = 200;
-constexpr int64_t kVolumeFeedbackHoldMs = 1500;
 constexpr const char *kSounds = "/system/vendor/quasar/sounds/";
 constexpr float kDuckGain = 0.15f;
 constexpr int64_t kTimerRingMaxMs = 15 * 60 * 1000;
@@ -153,7 +145,7 @@ Controller::Controller(Loop &loop, const Model &model, const std::string &state_
       arbiter_(loop),
       updater_(loop, kUpdateRepo, PULSAR_VERSION) {}
 
-Controller::~Controller() = default;
+Controller::~Controller() { if (save_volume_) persist(); }
 
 std::string Controller::model_dir(const std::string &id) const { return kModels + id; }
 
@@ -248,32 +240,21 @@ bool Controller::start() {
       if (model_.codename == "station-mini2" && mute_click_.edge(Loop::now_ms()))
         bluetooth(false);
       LOGI("hardware mic mute: %d", m);
-      api_->publish_binary_sensor(BinarySensorId::HW_MIC_MUTE, m);
+      // Apply the hardware state immediately. Coalesce only the HA publications.
+      if (mute_publish_) loop_.cancel_timer(mute_publish_);
+      mute_publish_ = loop_.add_timer(model_.codename=="station-mini2" ? 540 : 1, [this] {
+        mute_publish_ = 0;
+        api_->publish_binary_sensor(BinarySensorId::HW_MIC_MUTE, hw_mic_muted_);
+        api_->publish_switch(SwitchId::MIC_MUTE, st_.mic_muted || hw_mic_muted_);
+      });
       if (m && phase_ == Phase::LISTENING) {
         finish_interaction();
       }
       update_detection();
       update_ui();
     });
-    // A volume key then the action zone: possibly a swipe in progress, so the volume arc waits
-    // until the sequence window closes (a real swipe cancels it and shows the track change).
-    input_.on_swipe_hint([this] {
-      if (!volume_feedback_timer_) return;
-      loop_.cancel_timer(volume_feedback_timer_);
-      const int64_t now = Loop::now_ms();
-      volume_feedback_timer_ = loop_.add_timer(
-          std::max<int64_t>(0, last_volume_key_ms_ + kVolumeSequenceMs - now), [this] { show_volume_feedback(); });
-    });
     input_.on_button([this](Button b, Press p) {
       if (b == Button::SWIPE_NEXT || b == Button::SWIPE_PREV) {
-        // The first zone of a swipe already stepped the volume (Input knows the gesture only at
-        // the third zone): put the level back. Its arc is dropped if it was shown at all, and
-        // the ring shows the track change instead.
-        if (volume_feedback_timer_) {
-          loop_.cancel_timer(volume_feedback_timer_);
-          volume_feedback_timer_ = 0;
-        }
-        set_volume(sequence_volume_, false);
         const bool next = b == Button::SWIPE_NEXT;
         leds_.show_swipe(next);
         if (bt_audio_.connected()) {
@@ -287,8 +268,7 @@ bool Controller::start() {
         return;
       }
       if (b == Button::ACTION) {
-        if (bt_audio_.connected()) {
-          if (timer_ringing_) return stop_timer_ring();
+        if (p == Press::LONG && bt_audio_.connected()) {
           bt_audio_.command(BtAudio::Command::Toggle);
           leds_.show_hold();
           return;
@@ -308,9 +288,8 @@ bool Controller::start() {
           update_commands();
           return;
         }
-        api_->fire_event(EventId::BUTTON, "action");
-        if (sendspin_pairing_prompt_ && sendspin_) return sendspin_->confirm_pairing_window();
         if (timer_ringing_) return stop_timer_ring();
+        if (arbitrating_) { cancel_arbitration(); update_ui(); return; }
         if (phase_ == Phase::LISTENING || phase_ == Phase::PROCESSING) {
           interrupt_speech();  // an announcement playing over the dialog goes with it
           play_closing_earcon(kSounds + model_.cancel_sound);
@@ -320,29 +299,13 @@ bool Controller::start() {
           interrupt_speech();
           return finish_interaction();
         }
+        if (sendspin_pairing_prompt_ && sendspin_) return sendspin_->confirm_pairing_window();
+        if (hw_mic_muted_ || st_.mic_muted) return;
+        if (!bt_audio_.connected()) api_->fire_event(EventId::BUTTON, "action");
         start_pipeline("", true);
       } else {
         if (!bt_audio_.connected()) api_->fire_event(EventId::BUTTON, b == Button::VOLUME_UP ? "volume_up" : "volume_down");
-        const int64_t now = Loop::now_ms();
-        if (!last_volume_key_ms_ || now - last_volume_key_ms_ > kVolumeSequenceMs)
-          sequence_volume_ = st_.volume;
-        last_volume_key_ms_ = now;
-        const float v = st_.volume + (b == Button::VOLUME_UP ? 0.05f : -0.05f);
-        if (!model_.swipe_keys) {
-          set_volume(v, true);
-        } else {
-          // The press may be the first zone of a swipe: change the level now but hold its arc
-          // back briefly (the hint from Input postpones it further, SWIPE_* drops it).
-          if (st_.muted) set_muted(false);
-          set_volume(v, false);
-          if (volume_feedback_timer_) {
-            // Already scheduled and will show the level current at that time.
-          } else if (now - volume_feedback_ms_ <= kVolumeFeedbackHoldMs) {
-            show_volume_feedback();  // the arc of this burst is on screen: update it at once
-          } else {
-            volume_feedback_timer_ = loop_.add_timer(kVolumeFeedbackDelayMs, [this] { show_volume_feedback(); });
-          }
-        }
+        set_volume(st_.volume + (b == Button::VOLUME_UP ? 0.05f : -0.05f), true);
       }
     });
   } else {
@@ -376,15 +339,44 @@ bool Controller::start() {
 
   if (model_.codename == "station-mini2") {
     bt_audio_.start(st_.volume);
+    loop_.add_timer(25, [this] {
+      if (!bt_audio_.routed()) return;
+      // softvol has 255 steps across 40 dB. AVRCP always retains the user level.
+      int target = ducked_ ? int(std::lround(255 + 127.5 * std::log10(kDuckGain))) : 255;
+      if (target == bt_gain_) return;
+      int raw = bt_gain_ < 0 ? target : bt_gain_ + std::clamp(target - bt_gain_, -14, 7);
+      if (mixer_.bt_gain(raw)) bt_gain_ = raw;
+    }, 25);
     loop_.add_timer(50, [this] {
       int v = bt_audio_.changed();
       if (v >= 0 && int(std::lround(st_.volume * 127)) != v) {
         LOGI("bt: phone volume %d/127", v);
         set_volume(v / 127.f, false);
-        show_volume_feedback();
+      }
+      if (bt_playing_ != bt_audio_.playing()) {
+        bt_playing_ = bt_audio_.playing();
+        LOGI("bt: transport %s", bt_playing_ ? "active" : "idle");
+        if (bt_playing_) music_pause();
+        apply_gains();
+        publish_media();
       }
       if (bt_connected_ != bt_audio_.connected()) {
         bt_connected_ = bt_audio_.connected();
+        if (bt_off_timer_) loop_.cancel_timer(bt_off_timer_);
+        bt_off_timer_ = 0;
+        if (!bt_connected_) {
+          // Ignore transient PCM loss when the phone renegotiates its codec.
+          bt_off_timer_ = loop_.add_timer(420, [this] {
+            bt_off_timer_ = 0;
+            if (bt_audio_.connected() || bt_searching_ || bt_pairing_ || timer_ringing_ ||
+                phase_ != Phase::IDLE || announcing_ || closing_earcon_) return;
+            LOGI("bluetooth: disconnected");
+            leds_.show_bt_off();
+            auto cue = state_path_.substr(0, state_path_.find_last_of('/')) + "/sounds/bluetooth-off.wav";
+            if (access(cue.c_str(), R_OK) == 0) play_closing_earcon(cue);
+          });
+        }
+        if (!bt_connected_ && sendspin_) sendspin_->report_volume(st_.volume, st_.muted);
         LOGI("bt: voice control %s", bt_connected_ ? "on" : "off");
         update_commands();
       }
@@ -405,6 +397,8 @@ bool Controller::start() {
 }
 
 void Controller::persist() {
+  if (save_volume_) loop_.cancel_timer(save_volume_);
+  save_volume_ = 0;
   st_.volume_legacy = mixer_.to_legacy(st_.volume);
   st_.save(state_path_);
 }
@@ -415,7 +409,7 @@ void Controller::on_client_connected(const std::string &client_info) {
   LOGI("Home Assistant connected: %s", client_info.c_str());
   error_shown_ = false;
   publish_media();
-  api_->publish_switch(SwitchId::MIC_MUTE, st_.mic_muted);
+  api_->publish_switch(SwitchId::MIC_MUTE, st_.mic_muted || hw_mic_muted_);
   api_->publish_switch(SwitchId::CLOCK, st_.clock_on);
   api_->publish_switch(SwitchId::AUTO_UPDATE, st_.auto_update);
   api_->publish_switch(SwitchId::NEAREST_ANSWERS, st_.nearest_answers);
@@ -471,6 +465,9 @@ void Controller::update_detection() { mic_.set_detection(!st_.mic_muted && !hw_m
 
 void Controller::on_wake(const std::string &phrase, float level_db) {
   if (st_.mic_muted || hw_mic_muted_) return;
+  auto now = Loop::now_ms();
+  LOGI("activation t_ms=%lld score=unavailable phase=%d bt=%d since_command_ms=%lld",
+       (long long)now, int(phase_), int(bt_connected_), last_command_ms_ ? (long long)(now-last_command_ms_) : -1LL);
   LOGI("wake word '%s', level %.1f dB", phrase.c_str(), level_db);
   if (timer_ringing_) {  // the wake word works as a stop word while ringing
     // A ringing station takes the turn so that its neighbours do not start a dialog.
@@ -545,6 +542,7 @@ void Controller::cancel_arbitration() {
 }
 
 void Controller::start_pipeline(const std::string &phrase, bool earcon, std::vector<int16_t> preroll) {
+  if (st_.mic_muted || hw_mic_muted_) return;
   cancel_arbitration();  // the button, a continued conversation or HA's start_conversation win
   if (!api_->voice_subscribed()) {
     LOGW("wake ignored: Home Assistant voice assistant not subscribed");
@@ -919,7 +917,7 @@ void Controller::apply_gains() {
   const float music = st_.muted ? 0.0f : ducked_ ? kDuckGain : 1.0f;
   player_.set_channel_gain(Channel::MUSIC, music);
   player_.set_channel_gain(Channel::ANNOUNCE, st_.muted ? 0.0f : 1.0f);
-  if (sendspin_) sendspin_->set_duck_gain(music);
+  if (sendspin_) sendspin_->set_duck_gain(bt_playing_ ? 0.f : music);
 }
 
 void Controller::start_sendspin(const DeviceIdentity &id) {
@@ -936,12 +934,16 @@ void Controller::start_sendspin(const DeviceIdentity &id) {
 
   SendspinService::Hooks h;
   h.on_stream = [this](bool active) {
+    if (active && bt_playing_ && sendspin_) {
+      sendspin_->transport(SendspinService::Transport::PAUSE);
+      return;
+    }
     // Music Assistant took over the speaker: the HA media channel yields to it.
     if (active && player_.state(Channel::MUSIC) != PlayState::IDLE) player_.stop(Channel::MUSIC);
     publish_media();
   };
   h.on_volume = [this](float v) { if (!bt_audio_.connected()) set_volume(v, false); };
-  h.on_mute = [this](bool m) { set_muted(m); };
+  h.on_mute = [this](bool m) { if (!bt_audio_.connected()) set_muted(m); };
   h.on_pairing_code = [this](const std::string &code) {
     if (code.empty()) clock_.clear_code();
     else clock_.show_code(code);
@@ -999,29 +1001,27 @@ void Controller::set_muted(bool m) {
   persist();
 }
 
-void Controller::set_volume(float v, bool feedback) {
-  st_.volume = std::min(1.0f, std::max(0.0f, v));
-  mixer_.set_volume(st_.volume);
-  bt_audio_.volume(st_.volume);
-  if (st_.muted && feedback) {
+void Controller::set_volume(float v, bool unmute) {
+  if (!std::isfinite(v)) return;
+  v = std::clamp(v, 0.f, 1.f);
+  bool changed = std::lround(v*255) != std::lround(st_.volume*255);
+  if (!changed && !(unmute && st_.muted)) return;
+  if (changed) {
+    st_.volume = v;
+    mixer_.set_volume(v);
+    bt_audio_.volume(v);
+  }
+  if (st_.muted && unmute) {
     st_.muted = false;
     mixer_.set_muted(false);
     apply_gains();
   }
-  if (feedback) {
-    leds_.show_volume(st_.volume);
-    clock_.flash_number(int(st_.volume * 100 + 0.5f));
-  }
+  leds_.show_volume(st_.volume);
+  if (model_.has_clock) clock_.flash_number(int(st_.volume*100+0.5f));
   if (sendspin_ && !bt_audio_.connected()) sendspin_->report_volume(st_.volume, st_.muted);
   publish_media();
-  persist();
-}
-
-void Controller::show_volume_feedback() {
-  volume_feedback_timer_ = 0;
-  volume_feedback_ms_ = Loop::now_ms();
-  leds_.show_volume(st_.volume);
-  clock_.flash_number(int(st_.volume * 100 + 0.5f));
+  if (save_volume_) loop_.cancel_timer(save_volume_);
+  save_volume_ = loop_.add_timer(900, [this] { save_volume_=0; persist(); });
 }
 
 void Controller::publish_media() {
@@ -1029,6 +1029,8 @@ void Controller::publish_media() {
   MediaState s = MediaState::IDLE;
   if (announcing_) {
     s = MediaState::ANNOUNCING;
+  } else if (bt_playing_) {
+    s = MediaState::PLAYING;
   } else {
     switch (player_.state(Channel::MUSIC)) {
       case PlayState::PLAYING:
@@ -1067,6 +1069,16 @@ void Controller::on_media_command(const MediaCommandRequest &cmd) {
   }
   if (cmd.has_volume) set_volume(cmd.volume, false);
   if (cmd.has_command) {
+    if (bt_audio_.connected()) {
+      using C = BtAudio::Command;
+      switch (cmd.command) {
+        case MediaCommand::PLAY: return bt_audio_.command(C::Play);
+        case MediaCommand::STOP:
+        case MediaCommand::PAUSE: return bt_audio_.command(C::Pause);
+        case MediaCommand::TOGGLE: return bt_audio_.command(C::Toggle);
+        default: break;
+      }
+    }
     // Same paths as the voice commands: a Sendspin stream is controlled through the group
     // transport, so HA's pause/play behaves like "Алиса, пауза" and every speaker in the group
     // stays in sync instead of this one silently leaving the group.
@@ -1135,7 +1147,7 @@ void Controller::on_switch(SwitchId id, bool state) {
   } else if (id == SwitchId::NEAREST_ANSWERS) {
     st_.nearest_answers = state;
   }
-  api_->publish_switch(id, state);
+  api_->publish_switch(id, state || (id == SwitchId::MIC_MUTE && hw_mic_muted_));
   persist();
   if (id == SwitchId::AUTO_UPDATE) maybe_auto_update();
 }
@@ -1397,6 +1409,9 @@ void Controller::on_command(const std::string &word) {
   else if (word == "тише") c = QUIETER;
   else if (word == "дальше" || word == "следующий") c = NEXT;
   else if (word == "назад") c = PREV;
+  last_command_ms_ = Loop::now_ms();
+  LOGI("local t_ms=%lld word='%s' score=unavailable phase=%d bt=%d", (long long)last_command_ms_,
+       word.c_str(), int(phase_), int(bt_connected_));
   if (c == NONE) return;  // TV navigation, "включи свет" etc. are left to Home Assistant
   if (Loop::now_ms() < commands_blocked_until_ms_) {
     LOGI("voice command '%s' ignored: another station answers this wake word", word.c_str());
@@ -1461,19 +1476,29 @@ void Controller::on_command(const std::string &word) {
 
 // Keep D-Bus and BlueZ subprocesses off the audio/event loop.
 void Controller::bluetooth(bool check) {
-  if (bt_pid_ > 0) return;
+  if (bt_pid_ > 0) {
+    if (!check) { bt_cancel_ = true; kill(-bt_pid_, SIGKILL); }
+    return;
+  }
   if (check && !bt_pairing_) return;
   if (bt_check_timer_) loop_.cancel_timer(bt_check_timer_);
   bt_check_timer_ = 0;
+  const bool cancel = bt_cancel_;
+  bt_cancel_ = false;
   bt_pid_ = fork();
   if (!bt_pid_) {
     setpgid(0, 0);
-    execl("/bin/sh", "sh", "-c", kBtCommand, "orbita-bt", check ? "check" : "toggle", (char *)nullptr);
+    execl("/bin/sh", "sh", "-c", kBtCommand, "orbita-bt", cancel ? "cancel" : check ? "check" : "toggle", (char *)nullptr);
     _exit(127);
   }
   if (bt_pid_ < 0) { LOGW("bluetooth: fork failed"); return; }
   setpgid(bt_pid_, bt_pid_);
   bt_started_ = Loop::now_ms();
+  bt_searching_ = !cancel && !check && !bt_pairing_ && !bt_audio_.connected();
+  if (bt_searching_) {
+    LOGI("bluetooth: reconnect");
+    update_ui();
+  }
   loop_.add_timer(100, [this] { poll_bluetooth(); });
 }
 
@@ -1481,16 +1506,20 @@ void Controller::poll_bluetooth() {
   int status = 0;
   int result = waitpid(bt_pid_, &status, WNOHANG);
   if (!result || (result < 0 && errno == EINTR)) {
-    if (Loop::now_ms() - bt_started_ > 8000) kill(-bt_pid_, SIGKILL);
+    if (Loop::now_ms() - bt_started_ > 45000) kill(-bt_pid_, SIGKILL);
     loop_.add_timer(100, [this] { poll_bluetooth(); });
     return;
   }
   bt_pid_ = -1;
+  bool searched = bt_searching_;
+  bt_searching_ = false;
+  if (searched) update_ui();
+  if (bt_cancel_) { bluetooth(false); return; }
   int rc = result > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
   if (rc != 0 && rc != 10 && rc != 11) LOGW("bluetooth: command failed (%d)", rc);
-  if (bt_pairing_ != (rc == 10)) {
+  if (searched || bt_pairing_ != (rc == 10)) {
     bt_pairing_ = rc == 10;
-    if (bt_pairing_ && phase_ == Phase::IDLE && !timer_ringing_ && !announcing_) {
+    if ((bt_pairing_ || (searched && rc == 11)) && phase_ == Phase::IDLE && !timer_ringing_ && !announcing_) {
       auto cue = state_path_.substr(0, state_path_.find_last_of('/')) + "/sounds/bluetooth.wav";
       if (access(cue.c_str(), R_OK) == 0) play_closing_earcon(cue);
     }
@@ -1515,6 +1544,7 @@ void Controller::update_ui() {
   }
   if (arbitrating_) return leds_.set_ui_state(UiState::LISTENING);
   if (announcing_) return leds_.set_ui_state(UiState::SPEAKING);
+  if (bt_searching_ && !hw_mic_muted_ && !st_.mic_muted) return leds_.set_ui_state(UiState::BT_SEARCH);
   if (bt_pairing_ && !hw_mic_muted_ && !st_.mic_muted) return leds_.set_ui_state(UiState::BT_PAIRING);
   leds_.set_ui_state((st_.mic_muted || hw_mic_muted_) ? UiState::MUTED : UiState::IDLE);
 }

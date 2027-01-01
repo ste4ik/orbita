@@ -5,6 +5,81 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <fstream>
+#include <sys/wait.h>
+#include <signal.h>
+
+// Route only the known Mini 2 receiver. Never touch the system ALSA configuration.
+static bool route_audio() {
+  pid_t pid=fork();
+  if(!pid) {
+    sigset_t empty;
+    sigemptyset(&empty);
+    sigprocmask(SIG_SETMASK,&empty,nullptr);
+    execl("/bin/sh","sh","-c",R"SH(
+set -eu
+bin=/usr/bin/bluealsa-aplay
+pid=$(pidof bluealsa-aplay)
+case "$pid" in *[!0-9]*|'') exit 1;; esac
+args=$(tr '\000' ' ' < /proc/$pid/cmdline)
+case "$args" in
+  "$bin -M disable -S -D orbita_bt ") exit 0;;
+  "$bin -M disable -S ") ;;
+  *) exit 1;;
+esac
+dir=$(mktemp -d /tmp/orbita-audio.XXXXXX)
+cat > "$dir/asound.conf" <<'PCM'
+</usr/share/alsa/alsa.conf>
+pcm.orbita_bt {
+ type softvol
+ slave.pcm "default"
+ control { name "OrbitaBT Playback Volume" card 0 }
+ min_dB -40.0
+ max_dB 0.0
+ resolution 256
+}
+PCM
+ALSA_CONFIG_PATH="$dir/asound.conf" aplay -q -D orbita_bt -t raw -f S16_LE -c 2 -r 44100 -d 1 /dev/zero
+test "$(pidof bluealsa-aplay)" = "$pid"
+kill -TERM "$pid"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 0.1
+done
+if pidof bluealsa-aplay >/dev/null; then exit 1; fi
+ALSA_CONFIG_PATH="$dir/asound.conf" setsid "$bin" -M disable -S -D orbita_bt </dev/null >/dev/null 2>&1 &
+sleep 1
+if ! pidof bluealsa-aplay >/dev/null; then
+  setsid "$bin" -M disable -S </dev/null >/dev/null 2>&1 &
+  exit 1
+fi
+)SH",(char*)nullptr);
+    _exit(127);
+  }
+  int status;
+  return pid>0 && waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status);
+}
+
+static void remember(const std::string& path) {
+  auto pos=path.find("/dev_");
+  if(pos==std::string::npos) return;
+  auto dev=path.substr(pos+1,21);
+  const std::string file="/data/pulsar/bt_recent";
+  std::ifstream in(file);
+  std::string line, data=dev+"\n";
+  int count=1;
+  while(count<3 && in>>line) {
+    if(line==dev) continue;
+    data+=line+"\n";
+    ++count;
+  }
+  auto tmp=file+".new";
+  std::ofstream out(tmp);
+  out<<data;
+  out.close();
+  if(out) rename(tmp.c_str(),file.c_str());
+}
+
 
 namespace cs {
 namespace {
@@ -90,6 +165,33 @@ struct Bus {
     bool ok=req && !!ref(connection_send_with_reply_and_block(bus,req.get(),600,nullptr));
     LOGI("bt: AVRCP %s %s",method,ok?"sent":"failed");
   }
+  bool active(const std::string& pcm) {
+    auto pos=pcm.find("/hci0/dev_");
+    if(pos==std::string::npos) return false;
+    auto dev="/org/bluez"+pcm.substr(pos,pcm.find('/',pos+6)-pos);
+    auto req=ref(message_new_method_call("org.bluez","/","org.freedesktop.DBus.ObjectManager","GetManagedObjects"));
+    if(!req) return false;
+    auto r=ref(connection_send_with_reply_and_block(bus,req.get(),400,nullptr));
+    Iter root;
+    if(!r || !message_iter_init(r.get(),&root)) return false;
+    bool running=false;
+    each(root,[&](const std::string& path,Iter& interfaces){
+      if(path.find(dev+"/")!=0) return;
+      each(interfaces,[&](const std::string& iface,Iter& props){
+        if(iface!="org.bluez.MediaTransport1") return;
+        each(props,[&](const std::string& key,Iter& value){
+          if(key!="State" || message_iter_get_arg_type(&value)!='v') return;
+          Iter v;
+          message_iter_recurse(&value,&v);
+          if(message_iter_get_arg_type(&v)!='s') return;
+          const char* state=nullptr;
+          message_iter_get_basic(&v,&state);
+          if(state && std::string(state)=="active") running=true;
+        });
+      });
+    });
+    return running;
+  }
   struct Pcm { std::string path; int volume=-1; bool soft=false; };
   template<class F> void each(Iter& arr,F fn) {
     if(message_iter_get_arg_type(&arr)!='a') return;
@@ -166,12 +268,18 @@ void BtAudio::command(Command cmd) {
 void BtAudio::run() {
   Bus b;
   if(!b.open()) { LOGW("bt: system bus unavailable"); return; }
+  routed_=route_audio();
+  LOGI("bt: ALSA route %s",routed_?"ready":"unavailable");
   std::string last;
+  int inactive=0;
   int seen=-1;
   while(!stop_) {
     usleep(120000);
     auto p=b.find("org.bluealsa","/a2dpsnk/source");
     connected_=!p.path.empty();
+    if(connected_ && b.active(p.path)) { playing_=true; inactive=0; }
+    else if(!connected_ || ++inactive>=3) playing_=false;
+    if(connected_ && p.path!=last) remember(p.path);
     std::deque<Command> pending;
     { std::lock_guard<std::mutex> lock(queue_mu_); pending.swap(queue_); }
     if(!p.path.empty()) for(auto cmd:pending) b.control(p.path,cmd);

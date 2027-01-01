@@ -160,12 +160,14 @@ try {
     $text = [IO.File]::ReadAllText($src) -replace "`r`n", "`n"
     [IO.File]::WriteAllText((Join-Path $Stage $f), $text, $Utf8NoBom)
   }
-  $Cue = Join-Path $Deploy "bluetooth.wav"
-  if (Test-Path $Cue) {
-    Assert-Dev "mkdir -p $Data/sounds"
-    Push-File $Cue "$Data/sounds/bluetooth.wav.new"
-    if ((Get-ShaLocal $Cue) -ne (Get-ShaRemote "$Data/sounds/bluetooth.wav.new")) { Die "Bluetooth sound checksum mismatch" }
-    Assert-Dev "cd $Data/sounds && chmod 644 bluetooth.wav.new && mv bluetooth.wav.new bluetooth.wav"
+  foreach ($Sound in @("bluetooth.wav", "bluetooth-off.wav")) {
+    $Cue = Join-Path $Deploy "$Sound"
+    if (Test-Path $Cue) {
+      Assert-Dev "mkdir -p $Data/sounds"
+      Push-File $Cue "$Data/sounds/$Sound.new"
+      if ((Get-ShaLocal $Cue) -ne (Get-ShaRemote "$Data/sounds/$Sound.new")) { Die "Bluetooth sound checksum mismatch" }
+      Assert-Dev "cd $Data/sounds && chmod 644 $Sound.new && mv $Sound.new $Sound"
+    }
   }
   $SupChanged = $true
   if ((Get-ShaRemote "$Data/supervise.sh") -eq (Get-ShaLocal (Join-Path $Stage "supervise.sh"))) { $SupChanged = $false }

@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -44,6 +44,7 @@ jobs:
         with:
           path: satellite/third_party/src
           key: third-party-${{ hashFiles('satellite/third_party/fetch.sh', 'satellite/third_party/sysroot.sh') }}
+      - run: python3 satellite/tests/bt_reconnect.py
       - name: daemon + tools
         working-directory: satellite
         run: |
@@ -151,7 +152,19 @@ jobs:
           cp artifacts/pulsar-armhf/pulsar orbita-armhf.bin
           cp artifacts/pulsar-armhf/pulsar.debug orbita-armhf.debug
           install -m 755 orbita-armhf.bin satellite/build/armhf/pulsar
-          tar czf orbita-mini2.tar.gz --transform='s,^,orbita/,' README.md LICENSE MIGRATION.md orbita-{install,remove}.{sh,ps1} satellite/deploy/bluetooth.wav satellite/deploy/{boot,ctl,supervise}.sh satellite/build/armhf/pulsar
+          tar czf orbita-mini2.tar.gz --transform='s,^,orbita/,' README.md LICENSE MIGRATION.md orbita-{install,remove}.{sh,ps1} satellite/deploy/bluetooth.wav satellite/deploy/bluetooth-off.wav satellite/deploy/{boot,ctl,supervise}.sh satellite/build/armhf/pulsar
           git archive --prefix=orbita/ -o orbita-source.tar.gz HEAD
           sha256sum orbita-armhf.bin orbita-armhf.debug orbita-mini2.tar.gz orbita-source.tar.gz > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes orbita-armhf.bin orbita-armhf.debug orbita-mini2.tar.gz orbita-source.tar.gz SHA256SUMS
+          case "$GITHUB_REF_NAME" in
+            v1.1.1-rc.*)
+              [[ "$GITHUB_REF_NAME" =~ ^v1\.1\.1-rc\.[1-9][0-9]*$ ]]
+              test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+              flags=(--prerelease --latest=false --notes-file RELEASE_RC.md)
+              ;;
+            *)
+              [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+              flags=(--generate-notes)
+              ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" orbita-armhf.bin orbita-armhf.debug orbita-mini2.tar.gz orbita-source.tar.gz SHA256SUMS
