@@ -145,6 +145,12 @@ for f in boot.sh supervise.sh ctl.sh; do
   [ -f "$DEPLOY/$f" ] || die "нет $DEPLOY/$f"
   sed 's/\r$//' "$DEPLOY/$f" > "$stage/$f"
 done
+if [ -f "$DEPLOY/bluetooth.wav" ]; then
+  must "mkdir -p $DATA/sounds"
+  push "$DEPLOY/bluetooth.wav" "$DATA/sounds/bluetooth.wav.new" || die "Bluetooth sound transfer failed"
+  [ "$(sha_local "$DEPLOY/bluetooth.wav")" = "$(sha_remote "$DATA/sounds/bluetooth.wav.new")" ] || die "Bluetooth sound checksum mismatch"
+  must "cd $DATA/sounds && chmod 644 bluetooth.wav.new && mv bluetooth.wav.new bluetooth.wav"
+fi
 sup_have=$(sha_remote "$DATA/supervise.sh")
 SUP_CHANGED=1
 [ "$sup_have" = "$(sha_local "$stage/supervise.sh")" ] && SUP_CHANGED=0

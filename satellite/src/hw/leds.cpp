@@ -292,6 +292,9 @@ struct Leds::Impl {
         for (int i = 0; i < n; i++) ring[i] = kRed * k;
         break;
       }
+      case UiState::BT_PAIRING:
+        for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 850));
+        break;
       case UiState::MUTED:
         // Steady red, clearly visible but below ERROR's 0.9 blink. With the gamma-2.0 curve 0.25
         // rendered at ~10/255 and read as "ring off" on the Mini 2.

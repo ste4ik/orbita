@@ -7,13 +7,12 @@
 # < MINUP seconds. Anything else (non-zero, killed by a signal, e.g. 139 = SIGSEGV) is a crash.
 # A "short crash" is one after a run of < LONG seconds. CRASHES consecutive short crashes: swap in
 # pulsar.prev (the bad binary is kept as .bad) and try again; if that crash-loops too,
-# remove `enabled` and give the speaker back to the Yandex stack (same as `ctl.sh disable`).
+# stop supervision without launching another stack.
 # Only a run of >= LONG seconds resets the count. Restart delay after a crash: 3 s, doubling up
 # to 30 s.
-# PULSAR_DIR, PULSAR_LOG, PULSAR_Q override the device paths (local dry runs).
+# PULSAR_DIR, PULSAR_LOG override the device paths (local dry runs).
 D=${PULSAR_DIR:-/data/pulsar}
 LOG=${PULSAR_LOG:-/tmp/pulsar.log}
-Q=${PULSAR_Q:-/system/vendor/quasar/q}
 BIN=$D/pulsar
 MAXLOG=1000000
 LONG=${PULSAR_LONG:-300}
@@ -34,10 +33,8 @@ rotate() {
 
 say() { echo "=== supervise: $* $(date)" >> "$LOG"; }
 
-give_back() { # Yandex stack again, like ctl.sh disable
-  rm -f "$D/enabled"
-  say "$1; disabled, starting the Yandex stack"
-  pidof quasar_launcher2 >/dev/null 2>&1 || "$Q" start >/dev/null 2>&1
+stop_failed() {
+  say "$1; stopping supervision, leaving enabled intact"
   exit 1
 }
 
@@ -55,7 +52,7 @@ while [ -f "$D/enabled" ]; do
     if [ "$swapped" = 0 ] && [ -x "$BIN.prev" ]; then
       cp -p "$BIN.prev" "$BIN.tmp" && mv "$BIN.tmp" "$BIN" && swapped=1 && fails=0 && say "restored .prev" && continue
     fi
-    give_back "no usable binary"
+    stop_failed "no usable binary"
   fi
   echo "=== start $(date)" >> "$LOG"
   t0=$(uptime_s)
@@ -85,8 +82,8 @@ while [ -f "$D/enabled" ]; do
       fi
       mv -f "$BIN.bad" "$BIN"
     fi
-    if [ "$swapped" = 1 ]; then give_back "$CRASHES short crashes in a row, also with the rolled-back .prev"
-    else give_back "$CRASHES short crashes in a row, no different previous binary to fall back to"; fi
+    if [ "$swapped" = 1 ]; then stop_failed "$CRASHES short crashes in a row, also with the rolled-back .prev"
+    else stop_failed "$CRASHES short crashes in a row, no different previous binary to fall back to"; fi
   fi
   sleep $backoff
   backoff=$((backoff * 2))

@@ -1,6 +1,8 @@
 // Glue between Home Assistant (ESPHome API), the microphone front-end, playback and hardware UI.
 // Voice-satellite behaviour follows OHF linux-voice-assistant (satellite.py).
 #pragma once
+#include "hw/double_click.h"
+#include "hw/bt_audio.h"
 
 #include <map>
 #include <memory>
@@ -143,6 +145,15 @@ class Controller : public ApiHooks {
   bool music_was_on_ = false;
   uint64_t commands_off_timer_ = 0;  // closes the window on an otherwise idle station
   int64_t commands_off_at_ms_ = 0;
+  BtAudio bt_audio_;
+  bool bt_connected_ = false;
+  DoubleClick mute_click_;
+  bool bt_pairing_ = false;
+  uint64_t bt_check_timer_ = 0;
+  int bt_pid_ = -1;
+  int64_t bt_started_ = 0;
+  void bluetooth(bool check);
+  void poll_bluetooth();
   bool hw_mic_muted_ = false;
   bool error_shown_ = false;
   // A swipe starts on a volume zone, which steps the volume before Input can know the gesture;

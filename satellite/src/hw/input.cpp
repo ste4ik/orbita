@@ -45,7 +45,7 @@ constexpr int64_t kRepeatDelayMs = 500;
 constexpr int64_t kRepeatMs = 200;
 constexpr int64_t kMaxHoldMs = 10000;  // a key held longer than this is taken as stuck
 constexpr int64_t kReopenMs = 3000;    // retry period for missing/vanished input devices
-constexpr int64_t kGpioPollMs = 100;   // GPIO mute switch sampling period
+constexpr int64_t kGpioPollMs = 25;   // GPIO mute switch sampling period
 // maind's buttonsClickLimiter for "activate" (quasar.cfg): touches shorter than 56 ms and clicks
 // closer than 300 ms to the previous one are dropped.
 constexpr int64_t kMinActionPressMs = 56;

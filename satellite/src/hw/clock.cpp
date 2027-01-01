@@ -1,3 +1,4 @@
+#include <cerrno>
 // 4-digit 7-segment clock, one sysfs LED per segment (names per Model).
 //
 // Station Midi: two aw21036/aw21012 chips on i2c 3-0037 / 3-0021,
@@ -395,18 +396,26 @@ Clock::~Clock() = default;
 
 bool Clock::open() {
   auto &d = *impl_;
+  bool absent = true;
   int found = 0;
   for (int dig = 0; dig < kDigits; dig++)
     for (int s = 0; s < kSegs; s++) {
       std::string name = d.seg_name(dig, s);
       d.seg_fd[dig][s] = d.open_led(name);
       if (d.seg_fd[dig][s] >= 0) found++;
-      else LOGW("clock: missing segment %s", name.c_str());
+      else if (errno != ENOENT) absent = false;
     }
   if (!found) {
-    LOGE("clock: no clock segments found");
+    if (!d.model.has_clock && absent) {
+      LOGI("clock: optional display not present");
+      return false;
+    }
+    LOGE("clock: no clock segments accessible");
     return false;
   }
+  for (int dig = 0; dig < kDigits; dig++)
+    for (int s = 0; s < kSegs; s++)
+      if (d.seg_fd[dig][s] < 0) LOGW("clock: missing segment %s", d.seg_name(dig, s).c_str());
   for (const auto &name : d.model.clock_colon) {
     int fd = d.open_led(name);
     if (fd >= 0) d.colon_fd.push_back(fd);

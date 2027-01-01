@@ -27,6 +27,7 @@ enum class UiState {
   SPEAKING,    // TTS playing
   ERROR,       // pipeline error (auto returns to IDLE)
   MUTED,       // microphones muted
+  BT_PAIRING,
   TIMER_RING,  // timer finished, ringing
 };
 

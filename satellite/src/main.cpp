@@ -129,7 +129,15 @@ void install_crash_handler() {
 
 }  // namespace
 
+#include <dlfcn.h>
+namespace cs { int probe_bt_bus(); }
 int main(int argc, char **argv) {
+  if(argc==2 && !strcmp(argv[1],"--probe-bt-bus")) {
+    const std::string dir="/system/vendor/quasar/libs/";
+    for(auto file:{"libiconv.so","libglib.so","libquasar_gstreamer.so"})
+      if(!dlopen((dir+file).c_str(),RTLD_NOW|RTLD_GLOBAL)) return 3;
+    return cs::probe_bt_bus();
+  }
   if (argc > 1 && !strcmp(argv[1], "--version")) {
     printf("Orbita %s\n", PULSAR_VERSION);
     return 0;
