@@ -46,8 +46,10 @@ class Leds {
   // the swipe. Replaces a volume arc still on screen (the swipe's first zone briefly showed one).
   void show_swipe(bool next);
   // Transient action-button hold feedback (play/pause): the whole ring fades in and out once.
+  void fade_dialog();
   void show_hold();
   void show_bt_off();
+  void show_aux(bool plugged);
   // Transient voice-command feedback: the whole ring flashes once. Commands the station acts on
   // locally ("стоп", "пауза", ...) otherwise leave no visible trace.
   void show_command();

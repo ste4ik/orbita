@@ -188,6 +188,7 @@ bool Controller::start() {
   cfg.key_path = (slash == std::string::npos ? std::string(".") : state_path_.substr(0, slash)) + "/api_key";
   cfg.has_clock = model_.has_clock || clock_ok;
   cfg.has_lux = model_.has_lux;
+  cfg.has_aux = model_.codename == "station-mini2";
   if (!model_.zigbee_tty.empty())
     for (const auto &r : ZigbeeService::kRoles) cfg.zigbee_modes.push_back(r.label);
   api_ = std::make_unique<ApiServer>(loop_, id, cfg, *this);
@@ -201,6 +202,18 @@ bool Controller::start() {
                        st_.light.brightness, st_.light.effect);
 
   if (!mixer_.open()) LOGW("mixer unavailable");
+  if (cfg.has_aux) {
+    loop_.add_timer(1, [this] {
+      auto &jack = aux_jack_;
+      const bool initial = jack.state < 0;
+      if (!jack.update(mixer_.aux_jack())) return;
+      const bool plugged = jack.state == 1;
+      LOGI("aux: %s%s", plugged ? "connected" : "disconnected", initial ? " (initial)" : "");
+      api_->publish_binary_sensor(BinarySensorId::AUX, plugged);
+      if (!initial && phase_ == Phase::IDLE && !timer_ringing_ && !announcing_)
+        leds_.show_aux(plugged);
+    }, 80);
+  }
   if (st_.has_volume) {
     // volume2= is authoritative
   } else if (st_.volume_legacy >= 0) {  // written by an earlier build: keep the speaker as loud
@@ -565,6 +578,15 @@ void Controller::start_pipeline(const std::string &phrase, bool earcon, std::vec
   update_duck();
   if (earcon) player_.play(Channel::ANNOUNCE, {kSounds + model_.wake_sound});
   const uint64_t dialog = dialog_;
+  speech_started_ = false;
+  // Only bound the wait for speech. Once HA detects speech the normal
+  // pipeline watchdog handles long commands and their responses.
+  loop_.add_timer(5000, [this, dialog] {
+    if (dialog != dialog_ || phase_ != Phase::LISTENING || speech_started_) return;
+    LOGI("voice: no speech after 5s");
+    leds_.fade_dialog();
+    finish_interaction();
+  });
   api_->voice_request_start(phrase);
   if (dialog != dialog_) return;  // sending failed and closed the voice client, which ended the dialog
   // HA drops audio queued before the start and queues what follows it on the same connection.
@@ -613,6 +635,9 @@ void Controller::on_voice_event(VaEvent type, const std::map<std::string, std::s
       tts_played_ = false;
       continue_conversation_ = false;
       break;
+    case VaEvent::STT_VAD_START:
+      speech_started_ = true;
+      break;
     case VaEvent::STT_VAD_END:
     case VaEvent::STT_END:
       stop_streaming();
@@ -639,11 +664,16 @@ void Controller::on_voice_event(VaEvent type, const std::map<std::string, std::s
         stop_streaming();
         break;
       }
+      if (get("code") == "stt-no-text-recognized") {
+        LOGI("voice: empty transcript");
+        leds_.fade_dialog();
+        return finish_interaction();
+      }
       LOGW("pipeline error: %s %s", get("code").c_str(), get("message").c_str());
       stop_streaming();
       error_shown_ = true;
       leds_.set_ui_state(UiState::ERROR);
-      if (get("code") != "stt-no-text-recognized") play_closing_earcon(kSounds + model_.error_sound);
+      play_closing_earcon(kSounds + model_.error_sound);
       break;
     case VaEvent::RUN_END:
       stop_streaming();

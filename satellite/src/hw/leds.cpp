@@ -14,6 +14,7 @@
 // their animations at the first LED and grow symmetrically to its neighbours (mute.led,
 // alice_thinking.led), so LED 0 is the "home" position; all animations here are relative to it
 // and go towards increasing indices.
+#include "aux_jack.h"
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <sys/ioctl.h>
@@ -102,7 +103,8 @@ struct Leds::Impl {
   int fb_ring = -1, fb_logo = -1;
   fb_var_screeninfo var_ring{}, var_logo{};
   std::vector<int> sysfs_fds;  // fallback: [ring r,g,b x n][logo r,g,b x nlogo]
-  std::vector<uint8_t> last;
+  std::vector<uint8_t> last, fade_from;
+  int64_t fade_until = 0;
 
   // state
   UiState state = UiState::IDLE;
@@ -116,6 +118,8 @@ struct Leds::Impl {
   float bar_from=0;
   int64_t swipe_t0 = 0, swipe_until = 0;
   int swipe_dir = 0;  // +1 next, -1 previous
+  bool aux_plugged = false;
+  int64_t aux_until = 0;
   int64_t bt_off_until = 0;
   int64_t hold_t0 = 0, hold_until = 0;
   int64_t command_t0 = 0, command_until = 0;
@@ -233,6 +237,12 @@ struct Leds::Impl {
       px[i * 3 + 1] = to8(c.g, d);
       px[i * 3 + 2] = to8(c.b, d);
     }
+    if (fade_until && fade_from.size() == px.size()) {
+      const float k = std::clamp(float(fade_until - Loop::now_ms()) / 420.f, 0.f, 1.f);
+      const float mix = k * k * (3.f - 2.f * k);
+      for (size_t i = 0; i < px.size(); ++i)
+        px[i] = uint8_t(px[i] + (float(fade_from[i]) - px[i]) * mix + 0.5f);
+    }
     const bool have_last = !last.empty();
     if (fb_ring >= 0) {
       if (!have_last || memcmp(px.data(), last.data(), size_t(n) * 3) != 0)
@@ -311,6 +321,16 @@ struct Leds::Impl {
         for (int i = 0; i < n; i++) ring[i] = kOrange * k;
         break;
       }
+    }
+    if (now < aux_until && (state == UiState::IDLE || state == UiState::MUTED)) {
+      const float p = 1.f - float(aux_until - now) / 660.f;
+      for (int i = 0; i < n; ++i) {
+        float distance = 2.f * std::min(i, n - i) / n;
+        float k = AuxJack::brightness(aux_plugged, p, distance);
+        auto base = ring[i] * (1.f - k);
+        ring[i] = {base.r, base.g + k, base.b + k * (213.f / 255.f)};
+      }
+      animated = true;
     }
     if (now < volume_until) {
       // Volume bar from LED 0. The leading LED brightens continuously instead of switching on
@@ -403,6 +423,8 @@ struct Leds::Impl {
     for (auto &c : ring) avg = {avg.r + c.r / n, avg.g + c.g / n, avg.b + c.b / n};
     std::vector<Col> logo(size_t(nlogo), avg);
     output(ring.data(), logo.data());
+    if (fade_until > now) animated = true;
+    else fade_until = 0;
     if (animated && !timer) {
       timer = loop.add_timer(kFrameMs, [this] { frame(); }, kFrameMs);
     } else if (!animated && timer) {
@@ -432,6 +454,8 @@ bool Leds::open() {
 void Leds::set_ui_state(UiState s) {
   auto &d = *impl_;
   if (s == d.state) return;
+  if (s != UiState::IDLE) d.fade_until = 0;
+  d.aux_until = 0;
   d.set_state(s, Loop::now_ms());
   d.frame();
 }
@@ -468,10 +492,25 @@ void Leds::show_swipe(bool next) {
   d.frame();
 }
 
+void Leds::show_aux(bool plugged) {
+  auto &d = *impl_;
+  if (d.state != UiState::IDLE && d.state != UiState::MUTED) return;
+  d.aux_plugged = plugged;
+  d.aux_until = Loop::now_ms() + 660;
+  d.frame();
+}
+
 void Leds::show_bt_off() {
   auto &d = *impl_;
   d.bt_off_until = Loop::now_ms() + 700;
   d.frame();
+}
+
+void Leds::fade_dialog() {
+  auto &d = *impl_;
+  if (d.state != UiState::LISTENING && d.state != UiState::THINKING) return;
+  d.fade_from = d.last;
+  d.fade_until = Loop::now_ms() + 420;
 }
 
 void Leds::show_hold() {

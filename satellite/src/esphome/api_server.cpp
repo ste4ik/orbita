@@ -125,6 +125,7 @@ enum Key : uint32_t {
   K_BUTTON_ZIGBEE_LEAVE = 23,
   K_TEXT_ZIGBEE = 24,
   K_SW_NEAREST_ANSWERS = 25,
+  K_BS_AUX = 26,
 };
 
 // aioesphomeapi VoiceAssistantFeature bits.
@@ -357,7 +358,7 @@ struct ApiServer::Impl {
   MediaState media_state = MediaState::IDLE;
   float media_volume = 0;
   bool media_muted = false;
-  BoolState sw_mic_mute, sw_clock, sw_auto_update, sw_nearest_answers, bs_hw_mute;
+  BoolState sw_mic_mute, sw_clock, sw_auto_update, sw_nearest_answers, bs_hw_mute, bs_aux;
   UpdateState update;
   bool update_has = false;
   FloatState lux, clock_bri, clock_scroll;
@@ -1351,6 +1352,12 @@ struct ApiServer::Impl {
       w.u32(9, ENTITY_CATEGORY_DIAGNOSTIC);
       send_msg(c, LIST_BINARY_SENSOR, w);
     }
+    if (cfg.has_aux) {
+      pb::Writer w;
+      entity_head(w, "aux", K_BS_AUX, "AUX");
+      w.str(8, "mdi:audio-input-stereo-minijack");
+      send_msg(c, LIST_BINARY_SENSOR, w);
+    }
     if (cfg.has_lux) {
       pb::Writer w;
       entity_head(w, "illuminance", K_SENSOR_LUX, "Illuminance");
@@ -1552,6 +1559,7 @@ struct ApiServer::Impl {
     send_switch(K_SW_NEAREST_ANSWERS, sw_nearest_answers, c);
     send_update(c);
     send_binary(K_BS_HW_MIC_MUTE, bs_hw_mute, c);
+    if (cfg.has_aux) send_binary(K_BS_AUX, bs_aux, c);
     if (cfg.has_lux) send_float(SENSOR_STATE, K_SENSOR_LUX, lux, c);
     if (cfg.has_clock) send_float(NUMBER_STATE, K_NUMBER_CLOCK_BRI, clock_bri, c);
     send_light(c);
@@ -1909,10 +1917,13 @@ void ApiServer::publish_switch(SwitchId id, bool state) {
   if (impl_->states_on() && (impl_->cfg.has_clock || key != K_SW_CLOCK)) impl_->send_switch(key, *s);
 }
 
-void ApiServer::publish_binary_sensor(BinarySensorId, bool state) {
-  impl_->bs_hw_mute.has = true;
-  impl_->bs_hw_mute.v = state;
-  if (impl_->states_on()) impl_->send_binary(K_BS_HW_MIC_MUTE, impl_->bs_hw_mute);
+void ApiServer::publish_binary_sensor(BinarySensorId id, bool state) {
+  const bool aux = id == BinarySensorId::AUX;
+  if (aux && !impl_->cfg.has_aux) return;
+  auto &value = aux ? impl_->bs_aux : impl_->bs_hw_mute;
+  value.has = true;
+  value.v = state;
+  if (impl_->states_on()) impl_->send_binary(aux ? K_BS_AUX : K_BS_HW_MIC_MUTE, value);
 }
 
 void ApiServer::publish_sensor(SensorId, float value) {

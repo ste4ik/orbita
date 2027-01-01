@@ -3,6 +3,7 @@
 #pragma once
 #include "hw/double_click.h"
 #include "hw/bt_audio.h"
+#include "hw/aux_jack.h"
 
 #include <map>
 #include <memory>
@@ -138,12 +139,14 @@ class Controller : public ApiHooks {
   WakeArbiter arbiter_;
 
   Phase phase_ = Phase::IDLE;
+  bool speech_started_ = false;
   int64_t listen_started_ms_ = 0;  // start of the current LISTENING phase (commands window)
   // Command spotter stays armed for a while after the music stops, so "продолжи" is heard.
   int64_t commands_until_ms_ = 0;
   bool music_was_on_ = false;
   uint64_t commands_off_timer_ = 0;  // closes the window on an otherwise idle station
   int64_t commands_off_at_ms_ = 0;
+  AuxJack aux_jack_;
   BtAudio bt_audio_;
   int bt_gain_ = -1;
   bool bt_searching_ = false, bt_cancel_ = false, bt_playing_ = false;
