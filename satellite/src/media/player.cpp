@@ -811,6 +811,17 @@ void Mixer::set_muted(bool m) {
   apply();
 }
 
+bool Mixer::bt_gain(int raw) {
+  if (!ctl_) return false;
+  snd_ctl_elem_value_t *val;
+  snd_ctl_elem_value_alloca(&val);
+  snd_ctl_elem_value_set_interface(val, SND_CTL_ELEM_IFACE_MIXER);
+  snd_ctl_elem_value_set_name(val, "OrbitaBT Playback Volume");
+  snd_ctl_elem_value_set_integer(val, 0, raw);
+  snd_ctl_elem_value_set_integer(val, 1, raw);
+  return snd_ctl_elem_write(static_cast<snd_ctl_t *>(ctl_), val) >= 0;
+}
+
 void Mixer::apply() {
   auto *ctl = static_cast<snd_ctl_t *>(ctl_);
   if (!ctl) return;

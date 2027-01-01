@@ -112,7 +112,8 @@ struct Leds::Impl {
   float user_bri = 1.f;
   std::string effect;
   float volume = 0;
-  int64_t volume_until = 0;
+  int64_t volume_until = 0, bar_start = 0;
+  float bar_from=0;
   int64_t swipe_t0 = 0, swipe_until = 0;
   int swipe_dir = 0;  // +1 next, -1 previous
   int64_t hold_t0 = 0, hold_until = 0;
@@ -292,6 +293,9 @@ struct Leds::Impl {
         for (int i = 0; i < n; i++) ring[i] = kRed * k;
         break;
       }
+      case UiState::BT_SEARCH:
+        for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 360));
+        break;
       case UiState::BT_PAIRING:
         for (int i = 0; i < n; i++) ring[i] = rgb(12, 205, 255) * (0.22f + 0.74f * wave(t, 850));
         break;
@@ -311,7 +315,7 @@ struct Leds::Impl {
       // Volume bar from LED 0. The leading LED brightens continuously instead of switching on
       // (a faint sixth LED looked like the level jumping between whole LEDs), and the bar fades
       // out over its last 250 ms.
-      const float pos = volume * n;
+      const float pos = (bar_from + (volume-bar_from)*std::clamp(float(now-bar_start)/100.f,0.f,1.f))*n;
       const float fade = std::min(1.f, float(volume_until - now) / 250.f);
       for (int i = 0; i < n; i++) {
         const float k = std::max(0.f, std::min(1.f, (pos - i) * 1.6f));
@@ -441,6 +445,8 @@ void Leds::set_ambient_lux(float lux) {
 
 void Leds::show_volume(float v) {
   auto &d = *impl_;
+  d.bar_start = Loop::now_ms();
+  d.bar_from = d.bar_start < d.volume_until ? d.volume : v;
   d.volume = std::max(0.f, std::min(1.f, v));
   d.volume_until = Loop::now_ms() + kVolumeShowMs;
   d.frame();

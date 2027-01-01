@@ -150,7 +150,25 @@ struct Input::Impl {
   }
 
   // Forgets every pressed key (device lost or events dropped): no release will ever arrive.
+  uint64_t pending_step = 0;
+  Button pending_button = Button::VOLUME_UP;
+  void finish_step(bool commit) {
+    if (!pending_step) return;
+    loop.cancel_timer(pending_step);
+    pending_step=0;
+    if (commit) emit(pending_button,Press::SHORT);
+  }
+  void defer_step(Button b,int64_t wait) {
+    pending_button=b;
+    pending_step=loop.add_timer(wait,[this]{
+      pending_step=0;
+      recent.clear();
+      last_volume_ms=0;
+      emit(pending_button,Press::SHORT);
+    });
+  }
   void release_all() {
+    finish_step(false);
     for (uint64_t t : {action_timer, repeat_timer, action_defer_timer})
       if (t) loop.cancel_timer(t);
     action_timer = repeat_timer = action_defer_timer = 0;
@@ -194,8 +212,7 @@ struct Input::Impl {
     swipe_active = true;
     action_swiped = action_down != 0;
     recent.clear();
-    // The first zone already emitted its volume step (which the controller undoes) and armed
-    // auto-repeat; the second zone's SHORT action may be pending. Neither belongs to a swipe.
+    finish_step(false);
     if (action_defer_timer) loop.cancel_timer(action_defer_timer);
     if (repeat_timer) loop.cancel_timer(repeat_timer);
     action_defer_timer = repeat_timer = 0;
@@ -215,7 +232,10 @@ struct Input::Impl {
           remember_key(code, now);
           // A volume key just went down, so this may be the middle zone of a swipe: let the
           // controller hold the volume arc back until the sequence resolves.
-          if (swipe_hint_cb && last_volume_ms && now - last_volume_ms <= kSwipeWindowMs) swipe_hint_cb();
+          if (pending_step && now-last_volume_ms <= kSwipeWindowMs) {
+            finish_step(false);
+            defer_step(pending_button,last_volume_ms+kSwipeWindowMs-now+1);
+          }
         }
         action_timer = loop.add_timer(kLongPressMs, [this] {
           action_timer = 0;
@@ -278,11 +298,19 @@ struct Input::Impl {
         if (swipe_active) return;  // the tail of a recognized swipe
         if (int dir = swipe_dir(now)) return trigger_swipe(dir);
       }
-      emit(b, Press::SHORT);
+      if (model.swipe_keys) {
+        finish_step(true);
+        defer_step(b, kSwipeWindowMs+1);
+      } else emit(b,Press::SHORT);
       if (repeat_timer) loop.cancel_timer(repeat_timer);
       repeat_code = code;
       repeat_since = now;
       repeat_timer = loop.add_timer(kRepeatDelayMs, [this, b] {
+        if (pending_step) {
+          finish_step(true);
+          recent.clear();
+          last_volume_ms=0;
+        }
         if (repeat_timer) loop.cancel_timer(repeat_timer);
         repeat_timer = loop.add_timer(kRepeatMs, [this, b] {
           if (Loop::now_ms() - repeat_since > kMaxHoldMs) {
@@ -300,6 +328,11 @@ struct Input::Impl {
       if (model.swipe_keys) {
         down_mask &= ~zone_bit(code);
         if (!down_mask) swipe_active = false;
+      }
+      if (pending_step && repeat_code==code && !recent.empty() && recent.back().code==code) {
+        // A released tap gets a brief grace period. A middle touch extends it to the swipe window.
+        finish_step(false);
+        defer_step(b,170);
       }
       if (repeat_code == code) {
         if (repeat_timer) loop.cancel_timer(repeat_timer);
